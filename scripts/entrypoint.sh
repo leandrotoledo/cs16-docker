@@ -4,6 +4,8 @@ set -euo pipefail
 HLDS_DIR="/opt/steam/hlds"
 CSTRIKE_DIR="${HLDS_DIR}/cstrike"
 CONFIG_MOUNT="/config"
+FASTDL_STAGE="/opt/steam/fastdl"
+FASTDL_MOUNT="/fastdl"
 
 SERVER_NAME="${SERVER_NAME:-CS 1.6 LAN Server}"
 MAX_PLAYERS="${MAX_PLAYERS:-10}"
@@ -13,6 +15,7 @@ SV_LAN="${SV_LAN:-1}"
 SV_PASSWORD="${SV_PASSWORD:-}"
 RCON_PASSWORD="${RCON_PASSWORD:-changeme}"
 RCON_PASSWORD_FILE="${RCON_PASSWORD_FILE:-}"
+FASTDL_URL="${FASTDL_URL:-}"
 AMXX_ADMIN_STEAMID="${AMXX_ADMIN_STEAMID:-}"
 AMXX_ADMIN_IP="${AMXX_ADMIN_IP:-}"
 AMXX_ADMIN_FLAGS="${AMXX_ADMIN_FLAGS:-abcdefghijklmnopqrstuv}"
@@ -37,6 +40,32 @@ if [ -d "$CONFIG_MOUNT" ] && [ -n "$(ls -A "$CONFIG_MOUNT" 2>/dev/null)" ]; then
   rsync --recursive --copy-links --exclude='README.md' "${CONFIG_MOUNT}/" "${CSTRIKE_DIR}/"
 fi
 
+# Populate the shared FastDL volume (served read-only by the nginx sidecar) with ONLY
+# public client-downloadable assets (+ .bz2). Never copies configs, plugins, or binaries.
+if [ -d "$FASTDL_MOUNT" ] && [ -w "$FASTDL_MOUNT" ] && [ -d "$FASTDL_STAGE" ]; then
+  echo "Syncing FastDL assets into ${FASTDL_MOUNT}..."
+  rsync --recursive --delete --copy-links "${FASTDL_STAGE}/" "${FASTDL_MOUNT}/"
+  if [ -d "$CONFIG_MOUNT" ] && [ -n "$(ls -A "$CONFIG_MOUNT" 2>/dev/null)" ]; then
+    rsync --recursive --copy-links \
+      --include='*/' \
+      --include='*.bsp' --include='*.bsp.bz2' \
+      --include='*.res' --include='*.wad' --include='*.wad.bz2' \
+      --include='*.wav' --include='*.wav.bz2' \
+      --include='*.tga' --include='*.tga.bz2' \
+      --include='*.spr' --include='*.spr.bz2' \
+      --include='*.mdl' --include='*.mdl.bz2' \
+      --include='*.bmp' --include='*.bmp.bz2' \
+      --exclude='addons/***' --exclude='*' \
+      --prune-empty-dirs \
+      "${CONFIG_MOUNT}/" "${FASTDL_MOUNT}/"
+  fi
+fi
+
+# Normalize FASTDL_URL to end with a trailing slash when set (required by GoldSrc).
+if [ -n "$FASTDL_URL" ] && [[ "$FASTDL_URL" != */ ]]; then
+  FASTDL_URL="${FASTDL_URL}/"
+fi
+
 # Write env-driven cvars into autoexec.cfg so spaces (e.g. SERVER_NAME) are
 # preserved safely instead of being word-split by Valve's hlds_run wrapper, and
 # so explicit overrides in ./config/server.cfg still take precedence (server.cfg
@@ -51,6 +80,7 @@ hostname "$(escape_cfg "$SERVER_NAME")"
 sv_lan "$(escape_cfg "$SV_LAN")"
 rcon_password "$(escape_cfg "$RCON_PASSWORD")"
 sv_password "$(escape_cfg "$SV_PASSWORD")"
+sv_downloadurl "$(escape_cfg "$FASTDL_URL")"
 EOF
 
 # Inject AMX Mod X admins declared via environment variables into users.ini

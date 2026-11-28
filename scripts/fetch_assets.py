@@ -159,6 +159,62 @@ def install_asset(asset: dict, downloaded: Path, root_dir: Path) -> None:
     fail(f"Asset {asset_id}: unsupported install mode {mode!r}")
 
 
+def verify_and_install_map_dependencies(asset: dict, dl_dir: Path, root_dir: Path) -> None:
+    """Verify the map's .bsp and all declared dependencies exist (or fetch external deps)."""
+    if asset.get("category") != "map":
+        return
+
+    cstrike_dir = safe_resolve_within(root_dir, "cstrike")
+    asset_id = asset["id"]
+
+    bsp_rel = asset.get("bsp")
+    if bsp_rel:
+        bsp_path = safe_resolve_within(cstrike_dir, bsp_rel)
+        if not bsp_path.is_file() or bsp_path.stat().st_size == 0:
+            fail(f"Map {asset_id}: expected BSP {bsp_rel!r} missing after install")
+
+    deps = asset.get("dependencies", [])
+    for idx, dep in enumerate(deps):
+        dep_rel = dep["path"]
+        dep_type = dep.get("type", "asset")
+        dep_source = dep.get("source", "bundled")
+        dep_target = safe_resolve_within(cstrike_dir, dep_rel)
+
+        if dep_source == "external":
+            dep_url = dep["url"]
+            dep_sha = dep["sha256"].lower()
+            print(f"  [dep:{dep_type}] Downloading {dep_rel} from {dep_url}", flush=True)
+            dep_dl = dl_dir / f"{asset_id}-dep-{idx}.bin"
+            actual_sha = download_file(dep_url, dep_dl)
+            if actual_sha != dep_sha:
+                fail(
+                    f"SHA-256 mismatch for {asset_id} dependency {dep_rel} ({dep_url}):\n"
+                    f"  expected: {dep_sha}\n"
+                    f"  actual:   {actual_sha}"
+                )
+            if "install" in dep:
+                install_asset(
+                    {"id": f"{asset_id}-dep-{idx}", "install": dep["install"]},
+                    dep_dl,
+                    root_dir,
+                )
+            else:
+                dep_target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(dep_dl, dep_target)
+            print(f"  [dep:{dep_type}] SHA-256 OK -> cstrike/{dep_rel}", flush=True)
+        elif dep_source != "bundled":
+            fail(f"Map {asset_id}: unsupported dependency source {dep_source!r} for {dep_rel!r}")
+
+        if not dep_target.is_file() or dep_target.stat().st_size == 0:
+            fail(
+                f"Map {asset_id}: required {dep_type} dependency {dep_rel!r} is missing "
+                f"at {dep_target} after installation"
+            )
+
+    if deps:
+        print(f"  Verified {len(deps)} declared map dependency file(s).", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Fetch and verify cs16-docker assets.")
     parser.add_argument("--manifest", required=True, type=Path, help="Path to manifest.json")
@@ -206,6 +262,7 @@ def main() -> None:
                 )
             print(f"  SHA-256 OK: {actual_sha}", flush=True)
             install_asset(asset, dl_file, root_dir)
+            verify_and_install_map_dependencies(asset, dl_dir, root_dir)
 
     print(f"Successfully verified and installed {len(assets)} asset(s).", flush=True)
 

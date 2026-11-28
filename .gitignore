@@ -3,3 +3,13 @@
 __pycache__/
 *.pyc
 .DS_Store
+
+# Never commit third-party binaries, audio, maps, or compiled AMXX plugins
+*.bsp
+*.bsp.bz2
+*.wad
+*.wad.bz2
+*.wav
+*.wav.bz2
+*.amxx
+*.so

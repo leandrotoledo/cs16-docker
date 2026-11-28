@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "description": "Pinned third-party assets downloaded and SHA-256 verified at Docker image build time. None of these binaries, audio files, or community maps are vendored in this repository.",
+  "schema_version": 2,
+  "description": "Pinned third-party assets downloaded and SHA-256 verified at Docker image build time. Community maps model both the .bsp and their required non-stock dependencies (WADs, skyboxes, sounds, overviews, .res). None of these binaries, audio files, or community maps are vendored in this repository.",
   "assets": [
     {
       "id": "rehlds",
@@ -113,113 +113,269 @@
       "id": "map-fy_iceworld",
       "name": "fy_iceworld",
       "category": "map",
+      "tier": 1,
+      "map_name": "fy_iceworld",
+      "bsp": "maps/fy_iceworld.bsp",
       "version": "gamebanana-dl-427749",
       "url": "https://gamebanana.com/dl/427749",
       "sha256": "ba1f5d7e9cc314bba9189bbbc6787dbea0fdf543c6f5b68a6936ce742a7bcec2",
       "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
       "source": "https://gamebanana.com/mods/86288",
-      "notes": "Classic Fight Yard map by Fantasy. Includes required de_vegas.wad texture archive.",
+      "notes": "Tier 1 Fight Yard classic by Fantasy. External texture 'lv_marble' requires de_vegas.wad (not shipped in stock CS 1.6).",
       "install": {
         "mode": "extract",
         "dest": "cstrike"
-      }
+      },
+      "dependencies": [
+        {
+          "path": "de_vegas.wad",
+          "type": "wad",
+          "source": "bundled",
+          "notes": "Provides external MIPTEX texture lv_marble referenced by fy_iceworld.bsp."
+        }
+      ]
+    },
+    {
+      "id": "map-fy_snow",
+      "name": "fy_snow",
+      "category": "map",
+      "tier": 1,
+      "map_name": "fy_snow",
+      "bsp": "maps/fy_snow.bsp",
+      "version": "gamebanana-dl-287523",
+      "url": "https://gamebanana.com/dl/287523",
+      "sha256": "8ef6cba0b09d9ac97a36508932fb0fc56ddcd14f7b454406cb5faca03b4acb1a",
+      "license": "Unstated original license (GameBanana submission with install-path note)",
+      "source": "https://gamebanana.com/mods/86704",
+      "notes": "Tier 1 Fight Yard snow arena. Ships snow skybox TGAs, ambient wind WAV, and maps/fy_snow.res.",
+      "install": {
+        "mode": "extract",
+        "subdir": "fy_snow",
+        "dest": "cstrike"
+      },
+      "dependencies": [
+        { "path": "maps/fy_snow.res", "type": "res", "source": "bundled" },
+        { "path": "gfx/env/snowbk.tga", "type": "sky", "source": "bundled" },
+        { "path": "gfx/env/snowdn.tga", "type": "sky", "source": "bundled" },
+        { "path": "gfx/env/snowft.tga", "type": "sky", "source": "bundled" },
+        { "path": "gfx/env/snowlf.tga", "type": "sky", "source": "bundled" },
+        { "path": "gfx/env/snowrt.tga", "type": "sky", "source": "bundled" },
+        { "path": "gfx/env/snowup.tga", "type": "sky", "source": "bundled" },
+        { "path": "sound/de_torn/tk_windStreet.wav", "type": "sound", "source": "bundled" }
+      ]
     },
     {
       "id": "map-awp_map",
       "name": "awp_map",
       "category": "map",
+      "tier": 1,
+      "map_name": "awp_map",
+      "bsp": "maps/awp_map.bsp",
       "version": "gamebanana-dl-292909",
       "url": "https://gamebanana.com/dl/292909",
       "sha256": "166af87d88280cc62abc1b6030e390a6709bdc363b0bf8215bff3a1f56aa73ca",
       "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
       "source": "https://gamebanana.com/mods/87445",
-      "notes": "Classic AWP sniper arena map.",
+      "notes": "Tier 1 AWP sniper arena. Uses stock halflife.wad textures only; AWP + knife restriction enforced by cs16_mapmodes.amxx.",
       "install": {
         "mode": "extract",
         "subdir": "awp_map/cstrike",
         "dest": "cstrike"
-      }
+      },
+      "dependencies": []
     },
     {
-      "id": "map-cs_deagle5",
-      "name": "cs_deagle5",
+      "id": "map-scoutzknivez",
+      "name": "scoutzknivez",
       "category": "map",
-      "version": "gamebanana-dl-1190763",
-      "url": "https://gamebanana.com/dl/1190763",
-      "sha256": "514ad48bd777db72851328d41e3697880e0f1cf0f5803f722954300bf4561f33",
+      "tier": 1,
+      "map_name": "scoutzknivez",
+      "bsp": "maps/scoutzknivez.bsp",
+      "version": "gamebanana-dl-310456",
+      "url": "https://gamebanana.com/dl/310456",
+      "sha256": "bfcda0cc2aec276c6c3552a9c1d3b5b6867327a7a37ffa9b220c329961b3942d",
       "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
-      "source": "https://gamebanana.com/mods/512598",
-      "notes": "Classic Desert Eagle arena map.",
+      "source": "https://gamebanana.com/mods/98952",
+      "notes": "Tier 1 low-gravity scout + knife classic. All 25 MIPTEX textures are embedded inside the BSP; requires sv_gravity 400 and scout + knife enforcement.",
       "install": {
         "mode": "extract",
+        "subdir": "cstrike",
         "dest": "cstrike"
-      }
-    },
-    {
-      "id": "map-de_rats",
-      "name": "de_rats",
-      "category": "map",
-      "version": "gamebanana-dl-1199718",
-      "url": "https://gamebanana.com/dl/1199718",
-      "sha256": "f27eba85511a35bcb6debbb4289d20adef8c9657ff606853eeff667b08d40c36",
-      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
-      "source": "https://gamebanana.com/mods/84786",
-      "notes": "Classic giant-kitchen bomb defusal map. Includes de_rats.wad and map overview.",
-      "install": {
-        "mode": "extract",
-        "dest": "cstrike"
-      }
+      },
+      "dependencies": []
     },
     {
       "id": "map-35hp_2",
       "name": "35hp_2",
       "category": "map",
+      "tier": 1,
+      "map_name": "35hp_2",
+      "bsp": "maps/35hp_2.bsp",
       "version": "gamebanana-dl-415504",
       "url": "https://gamebanana.com/dl/415504",
       "sha256": "ec3248dadda9af1dd3f503cec04cb4cf279bd7e672e9bc4c350cbc9eedd01c59",
       "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
       "source": "https://gamebanana.com/mods/98753",
-      "notes": "Classic 35 HP knife arena map.",
+      "notes": "Tier 1 knife arena. Sets spawn HP to 35 natively via map entities (trigger_multiple -> game_player_hurt dmg=65). 10 embedded textures + 6 stock halflife.wad/decals.wad.",
       "install": {
         "mode": "extract",
         "include": [
           "35hp_2.bsp"
         ],
         "dest": "cstrike/maps"
-      }
+      },
+      "dependencies": []
     },
     {
-      "id": "map-fy_pool_day",
-      "name": "fy_pool_day",
+      "id": "map-he_glass",
+      "name": "he_glass",
       "category": "map",
-      "version": "gamebanana-dl-616976",
-      "url": "https://gamebanana.com/dl/616976",
-      "sha256": "179ce13fc281fccda549b37ad4f517a26e689b76ba0e344a629fd95bbdc55714",
+      "tier": 1,
+      "map_name": "he_glass",
+      "bsp": "maps/he_glass.bsp",
+      "version": "gamebanana-dl-1183208",
+      "url": "https://gamebanana.com/dl/1183208",
+      "sha256": "9278f275b14e849dcbf0db49c9675a9ee2006bf4b3d3088ba4e65d39cb43671b",
       "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
-      "source": "https://gamebanana.com/mods/86562",
-      "notes": "Classic indoor swimming pool Fight Yard map. Includes ambient sprayer.wav.",
+      "source": "https://gamebanana.com/mods/510108",
+      "notes": "Tier 1 breakable glass HE grenade arena. Uses stock cstrike.wad/halflife.wad/decals.wad; HE + knife restriction enforced by cs16_mapmodes.amxx.",
+      "install": {
+        "mode": "extract",
+        "include": [
+          "maps/he_glass.bsp"
+        ],
+        "dest": "cstrike/maps"
+      },
+      "dependencies": []
+    },
+    {
+      "id": "map-cs_deagle5",
+      "name": "cs_deagle5",
+      "category": "map",
+      "tier": 1,
+      "map_name": "cs_deagle5",
+      "bsp": "maps/cs_deagle5.bsp",
+      "version": "gamebanana-dl-1190763",
+      "url": "https://gamebanana.com/dl/1190763",
+      "sha256": "514ad48bd777db72851328d41e3697880e0f1cf0f5803f722954300bf4561f33",
+      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
+      "source": "https://gamebanana.com/mods/512598",
+      "notes": "Tier 1 Desert Eagle arena. Uses stock cstrike.wad/halflife.wad/decals.wad; Deagle + knife restriction reinforced by cs16_mapmodes.amxx.",
       "install": {
         "mode": "extract",
         "dest": "cstrike"
-      }
+      },
+      "dependencies": []
     },
     {
       "id": "map-aim_map",
       "name": "aim_map",
       "category": "map",
+      "tier": 1,
+      "map_name": "aim_map",
+      "bsp": "maps/aim_map.bsp",
       "version": "gamebanana-dl-320784",
       "url": "https://gamebanana.com/dl/320784",
       "sha256": "7c1395ac1fb5ee9dbf9655fc36232449a699dd13eaa98d51a0967302b6426c48",
       "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
       "source": "https://gamebanana.com/mods/82314",
-      "notes": "Classic rifle aim-duel map.",
+      "notes": "Tier 1 rifle aim-duel classic. Uses stock WADs; instant respawn enabled via prefix_aim.cfg.",
       "install": {
         "mode": "extract",
         "include": [
           "aim_map.bsp"
         ],
         "dest": "cstrike/maps"
-      }
+      },
+      "dependencies": []
+    },
+    {
+      "id": "map-aim_texture",
+      "name": "aim_texture",
+      "category": "map",
+      "tier": 1,
+      "map_name": "aim_texture",
+      "bsp": "maps/aim_texture.bsp",
+      "version": "gamebanana-dl-313283",
+      "url": "https://gamebanana.com/dl/313283",
+      "sha256": "f17e5385ce7488df2326ef43be644f6ee47ecff02a89005e3e19fcc3482bff1a",
+      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
+      "source": "https://gamebanana.com/mods/94997",
+      "notes": "Tier 1 GoldSrc CS 1.6 orange/grey dev-texture aim arena (CS 1.6 counterpart to CS:S aim_ag_texture2, which is a Source VBSP v19 map incompatible with GoldSrc). All 3 dev textures (orange, grey, aaatrigger) are embedded inside the BSP.",
+      "install": {
+        "mode": "extract",
+        "include": [
+          "aim_texture.bsp"
+        ],
+        "dest": "cstrike/maps"
+      },
+      "dependencies": []
+    },
+    {
+      "id": "map-de_rats",
+      "name": "de_rats",
+      "category": "map",
+      "tier": 2,
+      "map_name": "de_rats",
+      "bsp": "maps/de_rats.bsp",
+      "version": "gamebanana-dl-1199718",
+      "url": "https://gamebanana.com/dl/1199718",
+      "sha256": "f27eba85511a35bcb6debbb4289d20adef8c9657ff606853eeff667b08d40c36",
+      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
+      "source": "https://gamebanana.com/mods/84786",
+      "notes": "Tier 2 giant-kitchen bomb defusal classic. Ships de_rats.wad and map overview files.",
+      "install": {
+        "mode": "extract",
+        "dest": "cstrike"
+      },
+      "dependencies": [
+        { "path": "de_rats.wad", "type": "wad", "source": "bundled" },
+        { "path": "overviews/de_rats.bmp", "type": "overview", "source": "bundled" },
+        { "path": "overviews/de_rats.txt", "type": "overview", "source": "bundled" }
+      ]
+    },
+    {
+      "id": "map-fy_pool_day",
+      "name": "fy_pool_day",
+      "category": "map",
+      "tier": 2,
+      "map_name": "fy_pool_day",
+      "bsp": "maps/fy_pool_day.bsp",
+      "version": "gamebanana-dl-616976",
+      "url": "https://gamebanana.com/dl/616976",
+      "sha256": "179ce13fc281fccda549b37ad4f517a26e689b76ba0e344a629fd95bbdc55714",
+      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
+      "source": "https://gamebanana.com/mods/86562",
+      "notes": "Tier 2 indoor swimming pool Fight Yard classic. Ships custom ambient sound/ambience/sprayer.wav.",
+      "install": {
+        "mode": "extract",
+        "dest": "cstrike"
+      },
+      "dependencies": [
+        { "path": "sound/ambience/sprayer.wav", "type": "sound", "source": "bundled" }
+      ]
+    },
+    {
+      "id": "map-surf_ski_2",
+      "name": "surf_ski_2",
+      "category": "map",
+      "tier": 2,
+      "map_name": "surf_ski_2",
+      "bsp": "maps/surf_ski_2.bsp",
+      "version": "gamebanana-dl-317220",
+      "url": "https://gamebanana.com/dl/317220",
+      "sha256": "a2d13c4b770d5761ab2fc8d1c32daa9162a700d5fd7aaaa1b8f4a158a321640a",
+      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
+      "source": "https://gamebanana.com/mods/95619",
+      "notes": "Tier 2 iconic CS 1.6 surf map. 9 embedded textures + 55 stock halflife.wad; sets sv_airaccelerate 100 via prefix_surf.cfg.",
+      "install": {
+        "mode": "extract",
+        "include": [
+          "surf_ski_2.bsp"
+        ],
+        "dest": "cstrike/maps"
+      },
+      "dependencies": []
     }
   ]
 }

@@ -26,8 +26,8 @@ RUN dpkg --add-architecture i386 && \
 # Run HLDS as a dedicated non-root user.
 RUN groupadd -r steam && \
     useradd -r -g steam -m -d /opt/steam -s /bin/bash steam && \
-    mkdir -p /config /opt/steam/hlds && \
-    chown -R steam:steam /config /opt/steam
+    mkdir -p /config /fastdl /opt/steam/hlds /opt/steam/fastdl && \
+    chown -R steam:steam /config /fastdl /opt/steam
 
 USER steam
 WORKDIR /opt/steam
@@ -59,22 +59,31 @@ RUN rm -f /opt/steam/hlds/libstdc++.so.6 /opt/steam/hlds/libgcc_s.so.1 && \
 
 # 2. Download, SHA-256 verify, and install all third-party assets declared in manifest.json:
 #    ReHLDS, Metamod-R, AMX Mod X (base + cstrike), Advanced Quake Sounds, Quake WAVs, and custom maps.
-#    Fails loudly on any dead URL, HTTP error, or checksum mismatch.
+#    Then audit every map's BSP v30 binary + WAD3/sky/sound/model dependencies and stage FastDL (.bz2).
+#    Fails loudly on any dead URL, checksum mismatch, Source VBSP map, or missing texture/dependency.
 COPY --chown=steam:steam manifest.json /opt/steam/manifest.json
 COPY --chown=steam:steam scripts/fetch_assets.py /opt/steam/fetch_assets.py
+COPY --chown=steam:steam scripts/verify_maps.py /opt/steam/verify_maps.py
 RUN --mount=type=secret,id=extra_ca_bundle,target=/tmp/extra-ca.crt,mode=0444,required=false \
     SSL_CERT_FILE=$(test -s /tmp/extra-ca.crt && echo /tmp/extra-ca.crt || echo /etc/ssl/certs/ca-certificates.crt) \
     python3 /opt/steam/fetch_assets.py \
       --manifest /opt/steam/manifest.json \
       --target /opt/steam/hlds && \
-    rm -f /opt/steam/fetch_assets.py
+    python3 /opt/steam/verify_maps.py \
+      --manifest /opt/steam/manifest.json \
+      --target /opt/steam/hlds \
+      --fastdl-stage /opt/steam/fastdl && \
+    rm -f /opt/steam/fetch_assets.py /opt/steam/verify_maps.py
 
-# 3. Compile Advanced Quake Sounds (AQS.sma -> AQS.amxx) from source with AMX Mod X's amxxpc,
+# 3. Compile Advanced Quake Sounds (AQS.sma) and cs16_mapmodes.sma from Pawn source with amxxpc,
 #    tune AQS.ini so everyone on the LAN hears headshot announcements, and wire Metamod-R -> AMXX.
+COPY --chown=steam:steam plugins/cs16_mapmodes.sma /opt/steam/hlds/cstrike/addons/amxmodx/scripting/cs16_mapmodes.sma
 RUN cd /opt/steam/hlds/cstrike/addons/amxmodx/scripting && \
     chmod +x ./amxxpc && \
     ./amxxpc AQS.sma -o../plugins/AQS.amxx && \
+    ./amxxpc cs16_mapmodes.sma -o../plugins/cs16_mapmodes.amxx && \
     test -s /opt/steam/hlds/cstrike/addons/amxmodx/plugins/AQS.amxx && \
+    test -s /opt/steam/hlds/cstrike/addons/amxmodx/plugins/cs16_mapmodes.amxx && \
     sed -i 's/^HEADSHOT ONLY KILLER[[:space:]]*=.*/HEADSHOT ONLY KILLER =  0/' \
       /opt/steam/hlds/cstrike/addons/amxmodx/configs/AQS.ini && \
     grep -q '^HEADSHOT ONLY KILLER =  0$' /opt/steam/hlds/cstrike/addons/amxmodx/configs/AQS.ini && \
@@ -87,7 +96,7 @@ RUN cd /opt/steam/hlds/cstrike/addons/amxmodx/scripting && \
       > /opt/steam/hlds/cstrike/addons/metamod/plugins.ini && \
     chmod +x /opt/steam/hlds/hlds_run /opt/steam/hlds/hlds_linux
 
-# 4. Bake default CS 1.6 LAN configs into the image (overridable at runtime via /config bind mount).
+# 4. Bake default CS 1.6 LAN configs (including per-map configs) into the image.
 COPY --chown=steam:steam config/ /opt/steam/hlds/cstrike/
 RUN rm -f /opt/steam/hlds/cstrike/README.md
 
