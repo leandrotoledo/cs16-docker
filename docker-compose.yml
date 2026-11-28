@@ -1,0 +1,33 @@
+services:
+  cs16:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cs16-docker:latest
+    container_name: cs16-server
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    ports:
+      # Primary CS 1.6 game traffic, A2S queries, and RCON
+      - "${PORT:-27015}:${PORT:-27015}/udp"
+      - "${PORT:-27015}:${PORT:-27015}/tcp"
+      # Optional Steam/VAC port (only needed if running sv_lan 0 on the internet)
+      # - "26900:26900/udp"
+    environment:
+      SERVER_NAME: "${SERVER_NAME:-CS 1.6 LAN Server}"
+      MAX_PLAYERS: "${MAX_PLAYERS:-10}"
+      START_MAP: "${START_MAP:-de_dust2}"
+      PORT: "${PORT:-27015}"
+      SV_LAN: "${SV_LAN:-1}"
+      RCON_PASSWORD: "${RCON_PASSWORD:-changeme}"
+      SV_PASSWORD: "${SV_PASSWORD:-}"
+      # Configure AMX Mod X admin(s) without editing files (comma-separated):
+      # Example: AMXX_ADMIN_STEAMID=STEAM_0:1:12345678
+      AMXX_ADMIN_STEAMID: "${AMXX_ADMIN_STEAMID:-}"
+      AMXX_ADMIN_IP: "${AMXX_ADMIN_IP:-}"
+      AMXX_ADMIN_FLAGS: "${AMXX_ADMIN_FLAGS:-abcdefghijklmnopqrstuv}"
+      EXTRA_ARGS: "${EXTRA_ARGS:-}"
+    volumes:
+      # Edit server.cfg, mapcycle.txt, plugins.ini, or drop .amxx plugins here without rebuilding.
+      - ./config:/config:ro

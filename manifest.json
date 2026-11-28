@@ -1,0 +1,225 @@
+{
+  "schema_version": 1,
+  "description": "Pinned third-party assets downloaded and SHA-256 verified at Docker image build time. None of these binaries, audio files, or community maps are vendored in this repository.",
+  "assets": [
+    {
+      "id": "rehlds",
+      "name": "ReHLDS",
+      "category": "engine",
+      "version": "3.15.0.896",
+      "url": "https://github.com/rehlds/ReHLDS/releases/download/3.15.0.896/rehlds-bin-3.15.0.896.zip",
+      "sha256": "997baeb7ef3842dab3e034d82dc651ebfe560c23b158adce660a6b97976b4e2b",
+      "license": "MIT",
+      "source": "https://github.com/rehlds/ReHLDS",
+      "notes": "Transitioned from GPL-3.0 to MIT in July 2025. Replaces HLDS engine binaries on top of SteamCMD -beta steam_legacy.",
+      "install": {
+        "mode": "extract",
+        "subdir": "bin/linux32",
+        "dest": "."
+      }
+    },
+    {
+      "id": "metamod-r",
+      "name": "Metamod-R",
+      "category": "mod",
+      "version": "1.3.0.149",
+      "url": "https://github.com/rehlds/Metamod-R/releases/download/1.3.0.149/metamod-bin-1.3.0.149.zip",
+      "sha256": "ede7f59c4e0220afe8c02aa348a130cce527f87d36ffdb674e37a501ce57be94",
+      "license": "GPL-3.0-only",
+      "source": "https://github.com/rehlds/Metamod-R",
+      "notes": "Maintained fork of Metamod optimized for ReHLDS (API 3.1+).",
+      "install": {
+        "mode": "extract",
+        "subdir": "addons",
+        "dest": "cstrike/addons"
+      }
+    },
+    {
+      "id": "amxmodx-base",
+      "name": "AMX Mod X (Base)",
+      "category": "mod",
+      "version": "1.9.0.5303",
+      "url": "https://github.com/alliedmodders/amxmodx/releases/download/1.9.0.5303/amxmodx-1.9.0-git5303-base-linux.tar.gz",
+      "sha256": "1ed6898ced2c1fcf225c288b94effc19917e987b284e42911587738ee3c93699",
+      "license": "GPL-3.0-or-later WITH HL-Engine-linking-exception AND derivative-dual-license-exception",
+      "source": "https://github.com/alliedmodders/amxmodx",
+      "notes": "Per public/licenses/LICENSE.txt (VERSION: AUGUST-04-2014). Bundled Pawn/zlib/PCRE components documented in ACKNOWLEDGEMENTS.txt.",
+      "install": {
+        "mode": "extract",
+        "dest": "cstrike"
+      }
+    },
+    {
+      "id": "amxmodx-cstrike",
+      "name": "AMX Mod X (Counter-Strike Addon)",
+      "category": "mod",
+      "version": "1.9.0.5303",
+      "url": "https://github.com/alliedmodders/amxmodx/releases/download/1.9.0.5303/amxmodx-1.9.0-git5303-cstrike-linux.tar.gz",
+      "sha256": "a2a5ef44bb366a90adf432c708ac49eb63b4b44d7b0de123e8cd52395d27b8e9",
+      "license": "GPL-3.0-or-later WITH HL-Engine-linking-exception AND derivative-dual-license-exception",
+      "source": "https://github.com/alliedmodders/amxmodx",
+      "notes": "Counter-Strike modules (cstrike, csx) and plugins (statsx, miscstats, restmenu) for AMX Mod X.",
+      "install": {
+        "mode": "extract",
+        "dest": "cstrike"
+      }
+    },
+    {
+      "id": "quake-sounds-plugin",
+      "name": "Advanced Quake Sounds (Plugin Source)",
+      "category": "plugin",
+      "version": "8.3 (commit 6e9d36a)",
+      "url": "https://raw.githubusercontent.com/ClaudiuHKS/AdvancedQuakeSounds/6e9d36a01469150c94bd68ccebe6d5ca6f0b9292/AQS.sma",
+      "sha256": "177a0579fa3909e847c3af2adab64b23231362a3ec8372ca9f6e05c48b78f6e3",
+      "license": "MIT",
+      "source": "https://github.com/ClaudiuHKS/AdvancedQuakeSounds",
+      "notes": "Canonical AlliedModders Advanced Quake Sounds plugin (thread #152034). Compiled from Pawn source via amxxpc at image build time.",
+      "install": {
+        "mode": "copy",
+        "dest": "cstrike/addons/amxmodx/scripting/AQS.sma"
+      }
+    },
+    {
+      "id": "quake-sounds-config",
+      "name": "Advanced Quake Sounds (Upstream Config)",
+      "category": "plugin",
+      "version": "8.3 (commit 6e9d36a)",
+      "url": "https://raw.githubusercontent.com/ClaudiuHKS/AdvancedQuakeSounds/6e9d36a01469150c94bd68ccebe6d5ca6f0b9292/AQS.ini",
+      "sha256": "2b2cfa495cf4d172550421fb5553f52e11a5016aa794b0d70e82fb54eb9c1d4d",
+      "license": "MIT",
+      "source": "https://github.com/ClaudiuHKS/AdvancedQuakeSounds",
+      "notes": "Default AQS configuration file, adjusted at build time for LAN-wide headshot announcements (overridable via ./config).",
+      "install": {
+        "mode": "copy",
+        "dest": "cstrike/addons/amxmodx/configs/AQS.ini"
+      }
+    },
+    {
+      "id": "quake-sounds-audio",
+      "name": "Quake / UT Announcer WAV Pack",
+      "category": "audio",
+      "version": "commit 6e9d36a",
+      "url": "https://raw.githubusercontent.com/ClaudiuHKS/AdvancedQuakeSounds/6e9d36a01469150c94bd68ccebe6d5ca6f0b9292/sound.zip",
+      "sha256": "302c032fd84aa54bb1a37f308b08a576742e8b7f1a3ac7c9c40b1885506f79a0",
+      "license": "Proprietary (id Software / Epic Games announcer audio; unverified third-party redistribution)",
+      "source": "https://github.com/ClaudiuHKS/AdvancedQuakeSounds",
+      "notes": "Announcer WAV clips (Quake III Arena / Unreal Tournament). Never committed to this repo; fetched at build time only.",
+      "install": {
+        "mode": "extract",
+        "dest": "cstrike"
+      }
+    },
+    {
+      "id": "map-fy_iceworld",
+      "name": "fy_iceworld",
+      "category": "map",
+      "version": "gamebanana-dl-427749",
+      "url": "https://gamebanana.com/dl/427749",
+      "sha256": "ba1f5d7e9cc314bba9189bbbc6787dbea0fdf543c6f5b68a6936ce742a7bcec2",
+      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
+      "source": "https://gamebanana.com/mods/86288",
+      "notes": "Classic Fight Yard map by Fantasy. Includes required de_vegas.wad texture archive.",
+      "install": {
+        "mode": "extract",
+        "dest": "cstrike"
+      }
+    },
+    {
+      "id": "map-awp_map",
+      "name": "awp_map",
+      "category": "map",
+      "version": "gamebanana-dl-292909",
+      "url": "https://gamebanana.com/dl/292909",
+      "sha256": "166af87d88280cc62abc1b6030e390a6709bdc363b0bf8215bff3a1f56aa73ca",
+      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
+      "source": "https://gamebanana.com/mods/87445",
+      "notes": "Classic AWP sniper arena map.",
+      "install": {
+        "mode": "extract",
+        "subdir": "awp_map/cstrike",
+        "dest": "cstrike"
+      }
+    },
+    {
+      "id": "map-cs_deagle5",
+      "name": "cs_deagle5",
+      "category": "map",
+      "version": "gamebanana-dl-1190763",
+      "url": "https://gamebanana.com/dl/1190763",
+      "sha256": "514ad48bd777db72851328d41e3697880e0f1cf0f5803f722954300bf4561f33",
+      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
+      "source": "https://gamebanana.com/mods/512598",
+      "notes": "Classic Desert Eagle arena map.",
+      "install": {
+        "mode": "extract",
+        "dest": "cstrike"
+      }
+    },
+    {
+      "id": "map-de_rats",
+      "name": "de_rats",
+      "category": "map",
+      "version": "gamebanana-dl-1199718",
+      "url": "https://gamebanana.com/dl/1199718",
+      "sha256": "f27eba85511a35bcb6debbb4289d20adef8c9657ff606853eeff667b08d40c36",
+      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
+      "source": "https://gamebanana.com/mods/84786",
+      "notes": "Classic giant-kitchen bomb defusal map. Includes de_rats.wad and map overview.",
+      "install": {
+        "mode": "extract",
+        "dest": "cstrike"
+      }
+    },
+    {
+      "id": "map-35hp_2",
+      "name": "35hp_2",
+      "category": "map",
+      "version": "gamebanana-dl-415504",
+      "url": "https://gamebanana.com/dl/415504",
+      "sha256": "ec3248dadda9af1dd3f503cec04cb4cf279bd7e672e9bc4c350cbc9eedd01c59",
+      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
+      "source": "https://gamebanana.com/mods/98753",
+      "notes": "Classic 35 HP knife arena map.",
+      "install": {
+        "mode": "extract",
+        "include": [
+          "35hp_2.bsp"
+        ],
+        "dest": "cstrike/maps"
+      }
+    },
+    {
+      "id": "map-fy_pool_day",
+      "name": "fy_pool_day",
+      "category": "map",
+      "version": "gamebanana-dl-616976",
+      "url": "https://gamebanana.com/dl/616976",
+      "sha256": "179ce13fc281fccda549b37ad4f517a26e689b76ba0e344a629fd95bbdc55714",
+      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
+      "source": "https://gamebanana.com/mods/86562",
+      "notes": "Classic indoor swimming pool Fight Yard map. Includes ambient sprayer.wav.",
+      "install": {
+        "mode": "extract",
+        "dest": "cstrike"
+      }
+    },
+    {
+      "id": "map-aim_map",
+      "name": "aim_map",
+      "category": "map",
+      "version": "gamebanana-dl-320784",
+      "url": "https://gamebanana.com/dl/320784",
+      "sha256": "7c1395ac1fb5ee9dbf9655fc36232449a699dd13eaa98d51a0967302b6426c48",
+      "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
+      "source": "https://gamebanana.com/mods/82314",
+      "notes": "Classic rifle aim-duel map.",
+      "install": {
+        "mode": "extract",
+        "include": [
+          "aim_map.bsp"
+        ],
+        "dest": "cstrike/maps"
+      }
+    }
+  ]
+}

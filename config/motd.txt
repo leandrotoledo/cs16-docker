@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body {
+    background: #14171a;
+    color: #e6e6e6;
+    font-family: Verdana, Arial, sans-serif;
+    margin: 24px;
+    line-height: 1.5;
+  }
+  h1 { color: #f0b429; margin-bottom: 4px; }
+  p.sub { color: #9aa5b1; margin-top: 0; }
+  ul { padding-left: 20px; }
+  code {
+    background: #22272e;
+    color: #ffd166;
+    padding: 2px 6px;
+    border-radius: 3px;
+  }
+</style>
+</head>
+<body>
+  <h1>Counter-Strike 1.6 LAN Server</h1>
+  <p class="sub">ReHLDS &middot; Metamod-R &middot; AMX Mod X &middot; Quake Sounds</p>
+  <ul>
+    <li>Type <code>/sounds</code> in chat to toggle Quake announcer sounds on/off.</li>
+    <li>Type <code>nextmap</code> or <code>timeleft</code> to check the map rotation.</li>
+    <li>Admins: bind a key to <code>amxmodmenu</code> for map votes, kicks, and server controls.</li>
+  </ul>
+  <p>Have fun &mdash; GL &amp; HF!</p>
+</body>
+</html>
