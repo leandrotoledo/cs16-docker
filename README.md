@@ -195,6 +195,8 @@ In-band GoldSrc file transfer (`sv_allowdownload 1`) is throttled by the engine'
 | `27015` | **UDP** | Primary CS 1.6 gameplay traffic, A2S server browser queries, and GoldSrc UDP RCON. |
 | `27015` | **TCP** | TCP HLDS/RCON compatibility. |
 | `8080` | **TCP** | Bundled `fastdl` nginx HTTP sidecar serving `/cstrike/` (configurable via `FASTDL_PORT`). |
+| `8027` | **TCP** | *(Optional)* cs16-web front end (`--profile web`), bound to `WEB_LISTEN` (LAN/loopback only). |
+| `27099` | **UDP** | *(Optional)* cs16-web log feed, bound to the Docker bridge address only (`WEB_LOG_PORT`). |
 | `26900` | **UDP** | *(Optional)* Steam/VAC communication. Commented out in `docker-compose.yml` for LAN play (`SV_LAN=1`); uncomment if hosting on the internet (`SV_LAN=0`). |
 
 ---
@@ -255,6 +257,21 @@ Edit [`config/addons/amxmodx/configs/users.ini`](config/addons/amxmodx/configs/u
 | `AMXX_ADMIN_IP` | *(empty)* | Comma-separated LAN IP(s) granted AMX Mod X admin (`de` flags). |
 | `AMXX_ADMIN_FLAGS` | `abcdefghijklmnopqrstuv` | AMX Mod X access flags for env-configured admins. |
 | `EXTRA_ARGS` | *(empty)* | Extra `hlds_run` flags (e.g. `-pingboost 2`). |
+
+---
+
+## Optional Web Front End (`web/`)
+
+[`web/`](web/) holds **cs16-web**, a small LAN-only page that recreates the 2003 HLDS dialog in a browser. You can start and stop the server from its *Start Dedicated Server* dialog, change map, watch the live console, send commands, kick players and manage bans. It's one ~10 MB `scratch` image with no database, and it's opt-in, so plain `docker compose up` is unchanged:
+
+```bash
+# in .env: WEB_PASSWORD=<8+ chars>, WEB_LISTEN=<this machine's LAN IP>:8027
+docker compose create cs16
+docker compose --profile web up -d web
+```
+
+> [!WARNING]
+> cs16-web mounts the Docker socket and holds the RCON password, so it refuses to bind public addresses and must stay on your LAN. See [`web/README.md`](web/README.md) for the security model and the GoldSrc details (UDP RCON, `logaddress_add` event feed, and why `STEAM_ID_LAN` players are banned by IP).
 
 ---
 

@@ -8,3 +8,4 @@ LICENSE
 __pycache__
 *.pyc
 tests/
+web/

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=640">
+<title>Counter-Strike Dedicated Server</title>
+<link rel="stylesheet" href="vendor/98.css">
+<link rel="stylesheet" href="valve.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+
+<!-- Log In ------------------------------------------------------------------>
+<div class="window w-login" id="login" hidden>
+  <div class="title-bar">
+    <div class="title-bar-text"><span class="title-icon"></span>Log In</div>
+  </div>
+  <div class="window-body">
+    <form class="form-grid" id="login-form" autocomplete="off">
+      <label for="l-pass">Password</label>
+      <input id="l-pass" type="password" autocomplete="current-password">
+      <div class="full status-line err" id="login-err"></div>
+      <div class="full buttons"><button type="submit" class="default">Log In</button></div>
+    </form>
+  </div>
+</div>
+
+<!-- Start Dedicated Server --------------------------------------------------->
+<div class="window w-start" id="start" hidden>
+  <div class="title-bar">
+    <div class="title-bar-text"><span class="title-icon"></span>Start Dedicated Server</div>
+    <div class="title-bar-controls"><button aria-label="Close" title="Log out" data-action="logout"></button></div>
+  </div>
+  <div class="window-body">
+    <form class="form-grid" id="start-form" autocomplete="off">
+      <label for="f-name">Server Name</label>
+      <input id="f-name" type="text" maxlength="63">
+
+      <label for="f-map">Map</label>
+      <select id="f-map"></select>
+
+      <label for="f-network">Network</label>
+      <select id="f-network">
+        <option value="lan">LAN</option>
+        <option value="internet">Internet</option>
+      </select>
+
+      <label for="f-max">Max. players</label>
+      <select id="f-max" class="short"></select>
+
+      <label for="f-port">UDP Port</label>
+      <input id="f-port" type="text" class="short" inputmode="numeric" maxlength="5">
+
+      <label for="f-rcon">RCON Password</label>
+      <input id="f-rcon" type="password" maxlength="64" autocomplete="new-password">
+
+      <div class="full check">
+        <input type="checkbox" id="f-secure" checked>
+        <label for="f-secure">Secure (Valve Anti-Cheat)</label>
+      </div>
+
+      <div class="full buttons">
+        <button type="submit" class="default" id="start-btn">Start Server</button>
+        <button type="button" data-action="reset-form">Cancel</button>
+      </div>
+      <div class="full status-line" id="start-status"></div>
+    </form>
+  </div>
+</div>
+
+<!-- Running server ----------------------------------------------------------->
+<div class="window w-running" id="running" hidden>
+  <div class="title-bar">
+    <div class="title-bar-text"><span class="title-icon"></span><span id="win-title">Counter-Strike</span></div>
+    <div class="title-bar-controls">
+      <button aria-label="Minimize" title="Log out" data-action="logout"></button>
+      <button aria-label="Close" title="Stop server" data-action="stop"></button>
+    </div>
+  </div>
+  <div class="window-body">
+    <menu role="tablist" id="tabs">
+      <li role="tab" aria-selected="true"><a href="#main">Main</a></li>
+      <li role="tab"><a href="#configure">Configure</a></li>
+      <li role="tab"><a href="#statistics">Statistics</a></li>
+      <li role="tab"><a href="#players">Players</a></li>
+      <li role="tab"><a href="#bans">Bans</a></li>
+      <li role="tab"><a href="#console">Console</a></li>
+    </menu>
+    <div class="tabpanel" role="tabpanel">
+
+      <section id="tab-main">
+        <div class="form-grid">
+          <label for="m-name">Server Name</label>
+          <input id="m-name" type="text" readonly>
+          <label for="m-map">Map</label>
+          <div class="inline">
+            <select id="m-map"></select>
+            <button type="button" data-action="changelevel" class="wide">Change Map</button>
+          </div>
+          <label for="m-network">Network</label>
+          <input id="m-network" type="text" readonly>
+          <label for="m-players">Players</label>
+          <input id="m-players" type="text" readonly>
+          <label for="m-address">Address</label>
+          <input id="m-address" type="text" readonly>
+          <label for="m-uptime">Uptime</label>
+          <input id="m-uptime" type="text" readonly>
+        </div>
+        <div class="spacer"></div>
+        <div class="buttonbar">
+          <span class="grow status-line" id="main-status"></span>
+          <button type="button" data-action="stop" class="wide">Stop Server</button>
+        </div>
+      </section>
+
+      <section id="tab-configure" hidden>
+        <div class="sunken-panel">
+          <table id="cvars">
+            <thead><tr><th class="w45">Variable</th><th>Value</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="inline">
+          <label for="c-value" id="c-label" class="cvar-label">Value</label>
+          <input id="c-value" type="text" maxlength="100">
+          <button type="button" data-action="set-cvar">Apply</button>
+          <button type="button" data-action="load-cvars">Refresh</button>
+        </div>
+      </section>
+
+      <section id="tab-statistics" hidden>
+        <canvas class="graph" id="graph" width="576" height="170"></canvas>
+        <div class="legend">
+          <span><i class="c-fps"></i>FPS</span>
+          <span><i class="c-players"></i>Players</span>
+          <span><i class="c-in"></i>In KB/s</span>
+          <span><i class="c-out"></i>Out KB/s</span>
+        </div>
+        <div class="form-grid readouts">
+          <label>CPU</label><input type="text" readonly id="s-cpu">
+          <label>FPS</label><input type="text" readonly id="s-fps">
+          <label>In</label><input type="text" readonly id="s-in">
+          <label>Out</label><input type="text" readonly id="s-out">
+          <label>Players</label><input type="text" readonly id="s-players">
+          <label>Users</label><input type="text" readonly id="s-users">
+          <label>Uptime</label><input type="text" readonly id="s-uptime">
+        </div>
+      </section>
+
+      <section id="tab-players" hidden>
+        <div class="sunken-panel">
+          <table id="players">
+            <thead><tr>
+              <th>Name</th><th>Auth ID</th><th class="num">Ping</th><th class="num">Loss</th>
+              <th class="num">Frags</th><th class="num">Time</th><th>Address</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="buttonbar">
+          <span class="grow" id="players-count"></span>
+          <button type="button" data-action="kick">Kick</button>
+          <button type="button" data-action="ban">Ban</button>
+        </div>
+      </section>
+
+      <section id="tab-bans" hidden>
+        <div class="sunken-panel">
+          <table id="bans">
+            <thead><tr><th>ID / IP</th><th>Type</th><th>Name</th><th>Banned</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="buttonbar">
+          <span class="grow">Bans are kept by cs16-web and re-applied every time the server starts.</span>
+          <button type="button" data-action="add-ban">Add...</button>
+          <button type="button" data-action="remove-ban">Remove</button>
+        </div>
+      </section>
+
+      <section id="tab-console" hidden>
+        <div class="sunken-panel console" id="console" tabindex="0"></div>
+        <form class="console-input" id="console-form" autocomplete="off">
+          <input id="console-cmd" type="text" maxlength="400" spellcheck="false">
+          <button type="submit">Send</button>
+        </form>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<!-- message boxes are built by app.js -->
+</body>
+</html>

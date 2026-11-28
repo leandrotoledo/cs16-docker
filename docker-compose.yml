@@ -56,5 +56,39 @@ services:
       start_period: 5s
       retries: 3
 
+  # Optional LAN-only web front end (the 2003 HLDS dialog in a browser).
+  # Not started by plain `docker compose up`; enable it with:
+  #   docker compose --profile web up -d
+  # See web/README.md. It mounts the Docker socket (root-equivalent on this
+  # host), so it must never be reachable from the internet.
+  web:
+    profiles: ["web"]
+    build:
+      context: ./web
+    image: cs16-web:latest
+    container_name: cs16-web
+    restart: unless-stopped
+    # Host networking: lets cs16-web bind to a specific LAN address (and
+    # refuse public ones), reach the game server's RCON and receive its UDP
+    # log stream on the Docker bridge. Linux hosts only.
+    network_mode: host
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      # Address the page listens on. Must be loopback or a private LAN IP;
+      # public addresses and 0.0.0.0 are refused. Example: 192.168.1.50:8027
+      CS16WEB_LISTEN: "${WEB_LISTEN:-127.0.0.1:8027}"
+      # Login password for the page (required, 8+ characters).
+      CS16WEB_PASSWORD: "${WEB_PASSWORD:-}"
+      CS16WEB_CONTAINER: cs16-server
+      CS16WEB_IMAGE: cs16-docker:latest
+      CS16WEB_LOG_PORT: "${WEB_LOG_PORT:-27099}"
+      CS16WEB_ALLOWED_HOSTS: "${WEB_ALLOWED_HOSTS:-}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - web_data:/data
+
 volumes:
   fastdl_data:
+  web_data:
