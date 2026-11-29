@@ -1,8 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -213,5 +218,83 @@ func TestLaunchEnv(t *testing.T) {
 	env = strings.Join(launchEnv(base, Settings{Name: "x", Map: "m", Network: "internet", MaxPlayers: 8}, "pw"), "\n")
 	if !strings.Contains(env, "SV_LAN=0") || !strings.Contains(env, "EXTRA_ARGS=-pingboost 2 -insecure") {
 		t.Errorf("internet/insecure: %s", env)
+	}
+}
+
+func TestUpdateBotsAPIAndLiveRCON(t *testing.T) {
+	var rotate atomic.Bool
+	addr, _ := miniHLDS(t, "secret", &rotate)
+
+	tmp := t.TempDir()
+	gameDir := filepath.Join(tmp, "cstrike")
+	store, err := OpenStore(filepath.Join(tmp, "data"), envDefaults(27015))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctl := NewController(Config{HLDSDir: tmp, GameDir: gameDir, Port: 27015}, store)
+	ctl.rcon.Configure(addr, "secret")
+	ctl.mu.Lock()
+	ctl.phase, ctl.ready = "running", true
+	ctl.players[7] = &Player{UserID: 7, Name: "Brad", AuthID: "BOT", State: "active"}
+	ctl.mu.Unlock()
+
+	// Banning a BOT must fail cleanly.
+	if _, err := ctl.BanPlayer(7); err == nil || !strings.Contains(err.Error(), "CPU bots cannot be banned") {
+		t.Fatalf("expected BOT ban rejection, got %v", err)
+	}
+
+	h := (&API{c: ctl, auth: NewAuth("")}).Routes()
+	postBots := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/bots", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-CS16Web", "1")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Invalid quota rejected with HTTP 400
+	if rec := postBots(`{"botsEnabled":true,"botQuotaMode":"fill","botQuota":99,"botDifficulty":2,"botWaitForPlayer":true}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid quota, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Enable bots live -> updates state, writes bots.cfg, and echoes yb_* RCON commands
+	rec := postBots(`{"botsEnabled":true,"botQuotaMode":"fill","botQuota":6,"botDifficulty":3,"botWaitForPlayer":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("enable bots: got %d: %s", rec.Code, rec.Body.String())
+	}
+	st := store.Get().Settings
+	if !st.BotsEnabled || st.BotQuota != 6 || st.BotDifficulty != 3 || st.BotQuotaMode != "fill" || !st.BotWaitForPlayer {
+		t.Fatalf("unexpected persisted settings: %+v", st)
+	}
+	cfgBytes, err := os.ReadFile(filepath.Join(gameDir, "bots.cfg"))
+	if err != nil || !strings.Contains(string(cfgBytes), `yb_quota "6"`) || !strings.Contains(string(cfgBytes), `yb_difficulty "3"`) {
+		t.Fatalf("unexpected bots.cfg:\n%s (err=%v)", cfgBytes, err)
+	}
+	ch1, backlog1 := ctl.Subscribe()
+	ctl.Unsubscribe(ch1)
+	consoleJoined := strings.Join(backlog1, "\n")
+	for _, wantCmd := range []string{`] yb_quota_mode "fill"`, `] yb_difficulty "3"`, `] yb_join_after_player "1"`, `] yb_quota "6"`} {
+		if !strings.Contains(consoleJoined, wantCmd) {
+			t.Errorf("console missing live RCON %q:\n%s", wantCmd, consoleJoined)
+		}
+	}
+
+	// Disable bots live -> sets yb_quota "0" and runs yb removebots
+	rec = postBots(`{"botsEnabled":false,"botQuotaMode":"fill","botQuota":6,"botDifficulty":3,"botWaitForPlayer":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("disable bots: got %d: %s", rec.Code, rec.Body.String())
+	}
+	if store.Get().Settings.BotsEnabled {
+		t.Fatal("expected BotsEnabled=false after disabling")
+	}
+	cfgOff, _ := os.ReadFile(filepath.Join(gameDir, "bots.cfg"))
+	if !strings.Contains(string(cfgOff), `yb_quota "0"`) {
+		t.Fatalf("expected yb_quota 0 in bots.cfg:\n%s", cfgOff)
+	}
+	ch2, backlog2 := ctl.Subscribe()
+	ctl.Unsubscribe(ch2)
+	if !strings.Contains(strings.Join(backlog2, "\n"), "] yb removebots") {
+		t.Fatalf("expected yb removebots in RCON backlog:\n%s", strings.Join(backlog2, "\n"))
 	}
 }

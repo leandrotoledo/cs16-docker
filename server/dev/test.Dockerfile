@@ -26,7 +26,8 @@ RUN groupadd -r steam && useradd -r -g steam -m -d /opt/steam -s /bin/bash steam
 USER steam
 WORKDIR /opt/steam/hlds
 COPY --chown=steam:steam config/ /opt/steam/hlds/cstrike/
-RUN rm -f cstrike/README.md && \
+RUN rm -f cstrike/README.md && : > cstrike/bots.cfg && \
+    mkdir -p cstrike/addons/yapb/data/graph && printf 'GRAPH' > cstrike/addons/yapb/data/graph/de_dust2.graph && \
     for m in de_dust2 de_inferno de_nuke de_aztec cs_italy fy_iceworld fy_snow aim_map awp_map de_rats; do \
       : > cstrike/maps/$m.bsp; done && \
     printf '#!/bin/sh\n# test double standing in for Valve hlds_run\nexec /usr/local/bin/fakehlds "$@"\n' > hlds_run && chmod +x hlds_run

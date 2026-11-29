@@ -82,6 +82,8 @@ func serve() {
 			"mp_friendlyfire": "0", "mp_autoteambalance": "1", "mp_limitteams": "1", "mp_footsteps": "1",
 			"mp_flashlight": "1", "sv_alltalk": "1", "sv_voiceenable": "1", "sv_gravity": "800",
 			"sv_airaccelerate": "10", "sv_maxspeed": "320", "pausable": "0",
+			"yb_quota": "0", "yb_quota_mode": "fill", "yb_difficulty": "2",
+			"yb_join_after_player": "1", "yb_autovacate": "1", "yb_kick_after_player_connect": "1",
 		},
 		challenges: map[string]uint32{}, clients: map[int]*client{}, nextUID: 1,
 		mapName: "", started: time.Now(),
@@ -111,15 +113,14 @@ func serve() {
 	s.conn = conn
 	fmt.Printf("fakehlds (test double, ReHLDS wire formats) on udp %s, map %s, args %v\n", port, s.mapName, os.Args[1:])
 	// Like the engine: autoexec.cfg, then server.cfg at map spawn (which in
-	// cs16-docker runs `exec listip.cfg` and `exec banned.cfg`).
+	// cs16-docker runs `exec listip.cfg`, `exec banned.cfg`, and `exec bots.cfg`).
 	s.mu.Lock()
 	s.execFile("autoexec.cfg")
 	s.execFile("server.cfg")
-	s.mu.Unlock()
-	s.mu.Lock()
 	s.logf("Log file started (file \"logs/L1128000.log\") (game \"cstrike\") (version \"48/1.1.2.7/Stdio/8684\")")
 	s.logf("Loading map \"%s\"", s.mapName)
 	s.logf("Started map \"%s\" (CRC \"-1\")", s.mapName)
+	s.reconcileBots()
 	s.mu.Unlock()
 
 	go func() {
@@ -197,11 +198,12 @@ func (s *server) handle(msg string, from *net.UDPAddr) {
 		s.connect(strings.TrimPrefix(line, "connect "), from)
 	case line == "disconnect":
 		for id, c := range s.clients {
-			if c.addr.String() == from.String() {
+			if c.addr != nil && c.addr.String() == from.String() {
 				s.logf("\"%s<%d><%s><%s>\" disconnected", c.name, c.uid, c.authid, c.team)
 				delete(s.clients, id)
 			}
 		}
+		s.reconcileBots()
 	}
 }
 
@@ -292,8 +294,11 @@ func (s *server) exec(cmdline string) string {
 			p("#%2d %8s %d %s", i+1, `"`+c.name+`"`, c.uid, c.authid)
 			p(" %3d", 0)
 			p(" %02d:%02d", int(d.Minutes()), int(d.Seconds())%60)
-			p(" %4d  %3d", 5+rand.Intn(10), 0)
-			p(" %s\n", c.addr.String())
+			if c.addr == nil {
+				p(" %4d  %3d\n", 0, 0)
+			} else {
+				p(" %4d  %3d %s\n", 5+rand.Intn(10), 0, c.addr.String())
+			}
 		}
 		p("%d users\n", len(s.clients))
 	case "stats":
@@ -320,7 +325,9 @@ func (s *server) exec(cmdline string) string {
 		}
 		s.mapName = args[1]
 		s.logf("Loading map \"%s\"", s.mapName)
+		s.execFile("server.cfg")
 		s.logf("Started map \"%s\" (CRC \"-1\")", s.mapName)
+		s.reconcileBots()
 	case "logaddress_add":
 		if len(args) != 3 {
 			p("logaddress_add:  usage\nlogaddress_add ip port\n")
@@ -364,10 +371,30 @@ func (s *server) exec(cmdline string) string {
 		if target == nil {
 			break
 		}
+		wasBot := target.authid == "BOT"
 		s.logf("Kick: \"%s<%d><%s><>\" was kicked by \"Console\" (message \"%s\")", target.name, target.uid, target.authid, reason)
 		s.logf("\"%s<%d><%s><%s>\" disconnected", target.name, target.uid, target.authid, target.team)
-		s.conn.WriteToUDP([]byte(hdr+"kicked "+reason), target.addr)
+		if target.addr != nil {
+			s.conn.WriteToUDP([]byte(hdr+"kicked "+reason), target.addr)
+		}
 		delete(s.clients, target.uid)
+		if !wasBot {
+			s.reconcileBots()
+		}
+	case "yb":
+		sub := ""
+		if len(args) > 1 {
+			sub = strings.ToLower(args[1])
+		}
+		switch sub {
+		case "removebots":
+			s.cvars["yb_quota"] = "0"
+			s.reconcileBots()
+			p("All bots removed from game.\n")
+		default:
+			p("YaPB v4.4.957 (quota=%s mode=%s difficulty=%s)\n",
+				s.cvars["yb_quota"], s.cvars["yb_quota_mode"], s.cvars["yb_difficulty"])
+		}
 	case "addip":
 		if len(args) != 3 {
 			p("Usage: addip <minutes> <ipaddress>\n")
@@ -461,9 +488,80 @@ func (s *server) exec(cmdline string) string {
 			if name != "rcon_password" && name != "sv_logsecret" {
 				s.logf("Server cvar \"%s\" = \"%s\"", name, args[1])
 			}
+			if strings.HasPrefix(name, "yb_") && s.mapName != "" && len(s.logAddrs) > 0 {
+				s.reconcileBots()
+			} else if strings.HasPrefix(name, "yb_") && s.mapName != "" {
+				s.reconcileBots()
+			}
 		}
 	}
 	return o.String()
+}
+
+var botNames = []string{"Brad", "Ivan", "Yuri", "Viktor", "Sasha", "Boris", "Alexei", "Nikolai", "Mikhail", "Dmitri"}
+
+func (s *server) reconcileBots() {
+	humans := 0
+	var botUIDs []int
+	for uid, c := range s.clients {
+		if c.authid == "BOT" {
+			botUIDs = append(botUIDs, uid)
+		} else {
+			humans++
+		}
+	}
+	sort.Ints(botUIDs)
+
+	quota, _ := strconv.Atoi(s.cvars["yb_quota"])
+	maxP, _ := strconv.Atoi(s.cvars["maxplayers"])
+	desired := 0
+	switch {
+	case quota <= 0:
+		desired = 0
+	case s.cvars["yb_join_after_player"] == "1" && humans == 0:
+		desired = 0
+	case strings.EqualFold(s.cvars["yb_quota_mode"], "normal"):
+		desired = quota
+	default: // fill
+		if quota > humans {
+			desired = quota - humans
+		}
+	}
+	if maxP > 0 {
+		reserve := 0
+		if s.cvars["yb_autovacate"] == "1" {
+			reserve = 1
+		}
+		capBots := maxP - humans - reserve
+		if capBots < 0 {
+			capBots = 0
+		}
+		if desired > capBots {
+			desired = capBots
+		}
+	}
+
+	for len(botUIDs) > desired {
+		uid := botUIDs[len(botUIDs)-1]
+		botUIDs = botUIDs[:len(botUIDs)-1]
+		if c := s.clients[uid]; c != nil {
+			s.logf("\"%s<%d><BOT><%s>\" disconnected", c.name, c.uid, c.team)
+			delete(s.clients, uid)
+		}
+	}
+	for len(botUIDs) < desired {
+		uid := s.nextUID
+		s.nextUID++
+		name := botNames[(uid-1)%len(botNames)]
+		team := "TERRORIST"
+		if len(botUIDs)%2 == 1 {
+			team = "CT"
+		}
+		s.clients[uid] = &client{uid: uid, name: name, authid: "BOT", start: time.Now(), team: team}
+		s.logf("\"%s<%d><BOT><>\" entered the game", name, uid)
+		s.logf("\"%s<%d><BOT><>\" joined team \"%s\"", name, uid, team)
+		botUIDs = append(botUIDs, uid)
+	}
 }
 
 func (s *server) connect(name string, from *net.UDPAddr) {
@@ -492,6 +590,7 @@ func (s *server) connect(name string, from *net.UDPAddr) {
 	s.logf("\"%s<%d><%s><>\" entered the game", name, uid, authid)
 	c.team = "CT"
 	s.logf("\"%s<%d><%s><>\" joined team \"CT\"", name, uid, authid)
+	s.reconcileBots()
 }
 
 // ---- fake player --------------------------------------------------------------

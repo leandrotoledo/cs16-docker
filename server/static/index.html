@@ -59,6 +59,34 @@
         <label for="f-secure">Secure (Valve Anti-Cheat)</label>
       </div>
 
+      <div class="full check">
+        <input type="checkbox" id="f-bots">
+        <label for="f-bots">Enable Bots (CPU players)</label>
+      </div>
+
+      <label for="f-bot-mode" data-start-bot hidden>Bot Mode</label>
+      <select id="f-bot-mode" data-start-bot hidden>
+        <option value="fill">Fill to N players</option>
+        <option value="normal">Fixed bot count</option>
+      </select>
+
+      <label for="f-bot-quota" id="f-bot-quota-label" data-start-bot hidden>Target players</label>
+      <select id="f-bot-quota" class="short" data-start-bot hidden></select>
+
+      <label for="f-bot-diff" data-start-bot hidden>Difficulty</label>
+      <select id="f-bot-diff" data-start-bot hidden>
+        <option value="0">Beginner</option>
+        <option value="1">Easy</option>
+        <option value="2" selected>Normal</option>
+        <option value="3">Hard</option>
+        <option value="4">Expert</option>
+      </select>
+
+      <div class="full check" data-start-bot hidden>
+        <input type="checkbox" id="f-bot-wait" checked>
+        <label for="f-bot-wait">Join after human player</label>
+      </div>
+
       <div class="full buttons">
         <button type="submit" class="default" id="start-btn">Start Server</button>
         <button type="button" data-action="reset-form">Cancel</button>
@@ -81,6 +109,7 @@
     <menu role="tablist" id="tabs">
       <li role="tab" aria-selected="true"><a href="#main">Main</a></li>
       <li role="tab"><a href="#configure">Configure</a></li>
+      <li role="tab"><a href="#bots">Bots</a></li>
       <li role="tab"><a href="#statistics">Statistics</a></li>
       <li role="tab"><a href="#players">Players</a></li>
       <li role="tab"><a href="#bans">Bans</a></li>
@@ -125,6 +154,45 @@
           <input id="c-value" type="text" maxlength="100">
           <button type="button" data-action="set-cvar">Apply</button>
           <button type="button" data-action="load-cvars">Refresh</button>
+        </div>
+      </section>
+
+      <section id="tab-bots" hidden>
+        <div class="form-grid">
+          <div class="full check">
+            <input type="checkbox" id="b-enabled">
+            <label for="b-enabled">Enable Bots (CPU players)</label>
+          </div>
+
+          <label for="b-mode">Bot Mode</label>
+          <select id="b-mode">
+            <option value="fill">Fill server to N players</option>
+            <option value="normal">Fixed bot count</option>
+          </select>
+
+          <label for="b-quota" id="b-quota-label">Target players</label>
+          <select id="b-quota" class="short"></select>
+
+          <label for="b-diff">Difficulty</label>
+          <select id="b-diff">
+            <option value="0">Beginner</option>
+            <option value="1">Easy</option>
+            <option value="2">Normal</option>
+            <option value="3">Hard</option>
+            <option value="4">Expert</option>
+          </select>
+
+          <div class="full check">
+            <input type="checkbox" id="b-wait">
+            <label for="b-wait">Wait for a human player before joining</label>
+          </div>
+
+          <div class="full status-line">Bots vacate slots for joining players and cache custom map graphs automatically.</div>
+        </div>
+        <div class="spacer"></div>
+        <div class="buttonbar">
+          <span class="grow status-line" id="bots-status"></span>
+          <button type="button" data-action="apply-bots" class="wide">Apply</button>
         </div>
       </section>
 

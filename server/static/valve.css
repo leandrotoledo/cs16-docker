@@ -56,6 +56,8 @@ html { background: var(--v-desk); }
 body {
   margin: 0;
   min-height: 100vh;
+  padding: 12px 0;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -358,5 +360,6 @@ th.w45 { width: 45%; }
 /* The focused field's label turns yellow, as "Game" does in the original. */
 .form-grid > label:has(+ :focus),
 .form-grid > label:has(+ .inline :focus) { color: var(--v-yellow); }
+.form-grid > label:has(+ :disabled) { color: var(--v-disabled); }
 .form-grid input[type="text"], .form-grid input[type="password"], .form-grid select { height: 23px; }
 table > tbody > tr > * { height: 18px; }

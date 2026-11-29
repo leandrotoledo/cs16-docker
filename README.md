@@ -2,7 +2,7 @@
 
 A self-contained, batteries-included **Counter-Strike 1.6** dedicated server in Docker, designed for 4–8 player LAN games.
 
-Includes **ReHLDS**, **Metamod-R**, **AMX Mod X**, **Advanced Quake Sounds** (compiled from source with classic announcer WAVs), a curated **two-tier community map pack** with build-time BSP v30 checks, automatic **per-map gameplay configs with clean teardown**, an integrated **2003 HLDS web UI**, and a built-in read-only **FastDL HTTP server** — all in a single container with zero manual post-install steps.
+Includes **ReHLDS**, **Metamod-R**, **AMX Mod X**, **YaPB** (zero-maintenance CPU bots with automatic custom-map navigation), **Advanced Quake Sounds** (compiled from source with classic announcer WAVs), a curated **two-tier community map pack** with build-time BSP v30 checks, automatic **per-map gameplay configs with clean teardown**, an integrated **2003 HLDS web UI**, and a built-in read-only **FastDL HTTP server** — all in a single container with zero manual post-install steps.
 
 Inspired by the structure and operational discipline of [JamesIves/hlds-docker](https://github.com/JamesIves/hlds-docker) (MIT), narrowed exclusively to Counter-Strike 1.6 (`cstrike`).
 
@@ -58,6 +58,7 @@ The licensing boundary is the first design constraint of this repository. **No p
 | **ReHLDS** (`3.15.0.896`) | [rehlds/ReHLDS](https://github.com/rehlds/ReHLDS) | **MIT** (transitioned from GPL-3.0 in July 2025; see upstream `LICENSE-TRANSITION.md`) | Downloaded at build time with SHA-256 verification. |
 | **Metamod-R** (`1.3.0.149`) | [rehlds/Metamod-R](https://github.com/rehlds/Metamod-R) | **GPL-3.0-only** | Downloaded at build time with SHA-256 verification. |
 | **AMX Mod X** (`1.9.0.5303`, base + cstrike) | [alliedmodders/amxmodx](https://github.com/alliedmodders/amxmodx) | **GPL-3.0-or-later with two special exceptions** (see details below) | Downloaded at build time with SHA-256 verification. |
+| **YaPB** (`4.4.957`) + **YaPB Graph DB** | [yapb/yapb](https://github.com/yapb/yapb) · [yapb/graph](https://github.com/yapb/graph) | **The Unlicense** (public domain) | Downloaded at build time with SHA-256 verification; custom-map graphs downloaded on demand or auto-analyzed and cached in `/data/yapb/data`. |
 | **Advanced Quake Sounds plugin** (`AQS.sma` + `AQS.ini`, v8.3) | [ClaudiuHKS/AdvancedQuakeSounds](https://github.com/ClaudiuHKS/AdvancedQuakeSounds) | **MIT** | Pawn source downloaded at build time (commit-pinned + SHA-256) and compiled via `amxxpc` into `AQS.amxx`. |
 | **Quake / UT announcer WAVs** (`sound.zip`) | [ClaudiuHKS/AdvancedQuakeSounds](https://github.com/ClaudiuHKS/AdvancedQuakeSounds) | **Proprietary third-party audio** (id Software *Quake III Arena* & Epic Games *Unreal Tournament* 1999) | Never committed. Downloaded at build time (commit-pinned + SHA-256). |
 | **Curated community map pack** (12 maps + WADs/skyboxes/sounds) | [GameBanana](https://gamebanana.com/) (see [`manifest.json`](manifest.json)) | **Unstated original license** (most submissions tagged `CC-BY-NC-ND-4.0`) | Never committed. Downloaded at build time (URL + SHA-256 + BSP/WAD verification). |
@@ -252,15 +253,30 @@ Edit [`config/addons/amxmodx/configs/users.ini`](config/addons/amxmodx/configs/u
 | `AMXX_ADMIN_IP` | *(empty)* | Comma-separated LAN IP(s) granted AMX Mod X admin (`de` flags). |
 | `AMXX_ADMIN_FLAGS` | `abcdefghijklmnopqrstuv` | AMX Mod X access flags for env-configured admins. |
 | `EXTRA_ARGS` | *(empty)* | Extra `hlds_run` flags (e.g. `-pingboost 2`). |
+| `BOTS_ENABLED` | `0` | Pre-fills **Enable Bots (CPU players)** on first boot (`0` = off, `1` = on). |
+| `BOT_QUOTA_MODE` | `fill` | `fill` (keep `BOT_QUOTA` total players) or `normal` (fixed bot count). |
+| `BOT_QUOTA` | `8` | Target player count (`fill`) or bot count (`normal`), `1`–`32`. |
+| `BOT_DIFFICULTY` | `2` | YaPB skill tier: `0` Beginner, `1` Easy, `2` Normal, `3` Hard, `4` Expert. |
+| `BOT_JOIN_AFTER_PLAYER` | `1` | `1` waits for a human player before bots join; `0` populates an empty server. |
 | `WEB_BIND` | `127.0.0.1` | Host address the web UI is published on (loopback or a LAN IP; public IPs refused). |
 | `WEB_PORT` | `8027` | Port for the integrated 2003 HLDS web UI. |
 | `WEB_PASSWORD` | *(empty)* | Optional on `127.0.0.1` (no login prompt); required (8+ chars) for any non-loopback `WEB_BIND`. See [`server/README.md`](server/README.md). |
 
 ---
 
+## CPU Players / Bots (`YaPB`)
+
+[**YaPB**](https://github.com/yapb/yapb) (`4.4.957`, public domain) is installed via Metamod-R and **disabled by default** (`yb_quota "0"`). Enable and tune bots from the **Start Dedicated Server** dialog or live mid-match from the **Bots** tab in the Web UI (fill vs. fixed count, target players, difficulty `Beginner`–`Expert`, and wait-for-human-player).
+
+- **Zero-maintenance custom map navigation**: YaPB ships 47 stock map graphs, automatically downloads graphs for 9,700+ community maps from `yapb.jeefo.net` on first load (covering 11 of the 12 bundled custom maps), and automatically flood-fill analyzes any unknown or offline custom map (`yb_graph_analyze_auto_start "1"`). All downloaded and generated `.graph` files are cached in `/data/yapb/data/graph/` across container restarts, with outbound telemetry disabled (`yb_graph_auto_collect_db "0"`).
+- **Specialty map awareness**: bots automatically receive restricted loadouts and instant respawn from [`cs16_mapmodes.sma`](plugins/cs16_mapmodes.sma), plus per-map behavior hints on `35hp_2` (knife-only), `he_glass` (grenadier mode), and `aim_*` (instant respawn), torn down cleanly by [`config/server.cfg`](config/server.cfg) on map change.
+- **Surf maps (`surf_*`)**: CS 1.6 bots cannot air-strafe surf ramps, and the server intentionally does not alter your bot setting automatically on `surf_*` maps — uncheck **Enable Bots** on the **Bots** tab when switching to `surf_ski_2`.
+
+---
+
 ## Integrated Web UI (`cs16-server`)
 
-The container runs **cs16-server**, a single static Go binary that supervises HLDS and serves a 2003 HLDS-style web UI. From its *Start Dedicated Server* dialog you start and stop HLDS, change map, watch the live console, send commands, kick players, and manage bans.
+The container runs **cs16-server**, a single static Go binary that supervises HLDS and serves a 2003 HLDS-style web UI. From its *Start Dedicated Server* dialog and tabbed console you start and stop HLDS, change map, enable/tune CPU bots, watch the live console, send commands, kick players, and manage bans.
 
 By default (`docker compose up -d`), the UI listens on `http://127.0.0.1:8027/` with no login prompt on localhost, waiting on the *Start Dedicated Server* dialog. To reach it from other PCs on your LAN, set your LAN IP and a password in `.env`:
 
@@ -276,7 +292,7 @@ WEB_PASSWORD=pick-a-long-password
 
 ## Verifying the Running Server
 
-Check both containers are healthy (`A2S_INFO` UDP check on `cs16`, HTTP `/healthz` on `fastdl`):
+Check the container is healthy (`A2S_INFO` UDP check on `:27015`, FastDL `/healthz` on `:8080`):
 
 ```bash
 docker compose ps
@@ -286,8 +302,9 @@ Inspect active engine, mods, plugins, per-map mode state, and player loadouts vi
 
 ```text
 version             # ReHLDS 3.15.0.896-dev
-meta list           # AMX Mod X — RUN
+meta list           # AMX Mod X & YaPB — RUN
 amxx plugins        # cs16_mapmodes.amxx & AQS.amxx — running
+yb status           # YaPB version, active graph status, and bot quota
 cs16_mode_status    # Active map, gravity, airaccelerate, freezetime, roundtime, weapon_mode, instant_respawn
 cs16_player_weapons # Alive players' HP and carried weapons
 amx_reloadadmins    # Reloads and prints configured admin count
