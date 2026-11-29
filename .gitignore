@@ -13,3 +13,7 @@ __pycache__/
 *.wav.bz2
 *.amxx
 *.so
+
+# Local-only OpenSpec and agent workflow directories
+/openspec/
+/.agents/
