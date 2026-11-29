@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 
-# Optional web front end (cs16-web): one static Go binary, enabled at runtime
-# by setting WEB_PASSWORD. Built first so its layer caches independently.
-FROM golang:1.24-alpine AS web
+# Integrated supervisor, healthcheck, and 2003 HLDS web UI (cs16-server):
+# one static Go binary built first so its layer caches independently.
+FROM golang:1.24-alpine AS server
 WORKDIR /src
-COPY web/go.mod ./
-COPY web/*.go ./
-COPY web/static ./static
-RUN rm -f ./*_test.go && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /cs16-web .
+COPY server/go.mod ./
+COPY server/*.go ./
+COPY server/static ./static
+RUN rm -f ./*_test.go && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /cs16-server .
 
 FROM ubuntu:24.04
 
@@ -29,7 +29,6 @@ RUN dpkg --add-architecture i386 && \
         libarchive-tools \
         libc6:i386 \
         python3 \
-        rsync \
         tini && \
     rm -rf /var/lib/apt/lists/*
 
@@ -69,21 +68,17 @@ RUN rm -f /opt/steam/hlds/libstdc++.so.6 /opt/steam/hlds/libgcc_s.so.1 && \
 
 # 2. Download, SHA-256 verify, and install all third-party assets declared in manifest.json:
 #    ReHLDS, Metamod-R, AMX Mod X (base + cstrike), Advanced Quake Sounds, Quake WAVs, and custom maps.
-#    Then audit every map's BSP v30 binary + WAD3/sky/sound/model dependencies and stage FastDL (.bz2).
-#    Fails loudly on any dead URL, checksum mismatch, Source VBSP map, or missing texture/dependency.
+#    Also checks BSP v30 headers, generates missing .res files, and stages FastDL (.bz2).
+#    Fails loudly on any dead URL, checksum mismatch, Source VBSP map, or missing dependency.
 COPY --chown=steam:steam manifest.json /opt/steam/manifest.json
 COPY --chown=steam:steam scripts/fetch_assets.py /opt/steam/fetch_assets.py
-COPY --chown=steam:steam scripts/verify_maps.py /opt/steam/verify_maps.py
 RUN --mount=type=secret,id=extra_ca_bundle,target=/tmp/extra-ca.crt,mode=0444,required=false \
     SSL_CERT_FILE=$(test -s /tmp/extra-ca.crt && echo /tmp/extra-ca.crt || echo /etc/ssl/certs/ca-certificates.crt) \
     python3 /opt/steam/fetch_assets.py \
       --manifest /opt/steam/manifest.json \
-      --target /opt/steam/hlds && \
-    python3 /opt/steam/verify_maps.py \
-      --manifest /opt/steam/manifest.json \
       --target /opt/steam/hlds \
       --fastdl-stage /opt/steam/fastdl && \
-    rm -f /opt/steam/fetch_assets.py /opt/steam/verify_maps.py
+    rm -f /opt/steam/fetch_assets.py
 
 # 3. Compile Advanced Quake Sounds (AQS.sma) and cs16_mapmodes.sma from Pawn source with amxxpc,
 #    tune AQS.ini so everyone on the LAN hears headshot announcements, and wire Metamod-R -> AMXX.
@@ -110,24 +105,18 @@ RUN cd /opt/steam/hlds/cstrike/addons/amxmodx/scripting && \
 COPY --chown=steam:steam config/ /opt/steam/hlds/cstrike/
 RUN rm -f /opt/steam/hlds/cstrike/README.md
 
-# 5. Install entrypoint, launcher and healthcheck scripts, plus the optional
-#    web front end (inactive unless WEB_PASSWORD is set).
+# 5. Install the integrated supervisor, healthcheck, and 2003 HLDS web UI binary.
 WORKDIR /opt/steam/hlds
-COPY --chown=steam:steam scripts/entrypoint.sh ./entrypoint.sh
-COPY --chown=steam:steam scripts/start-hlds.sh ./start-hlds.sh
-COPY --chown=steam:steam scripts/healthcheck.sh ./healthcheck.sh
-COPY --from=web /cs16-web /usr/local/bin/cs16-web
-RUN chmod +x ./entrypoint.sh ./start-hlds.sh ./healthcheck.sh
+COPY --from=server /cs16-server /usr/local/bin/cs16-server
 
-# Web front end state (settings without the RCON password, ban list).
+# Persistent server state (last dialog settings without RCON password, ban list).
 VOLUME /data
 
 EXPOSE 27015/udp 27015/tcp 26900/udp 8027/tcp
 
-# Poll the running server with a real A2S_INFO UDP query.
+# Poll the running server with a real A2S_INFO UDP query (passes when stopped via UI).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
-    CMD ["./healthcheck.sh"]
+    CMD ["/usr/local/bin/cs16-server", "healthcheck"]
 
-# tini handles SIGTERM from `docker stop` cleanly since hlds_run ignores PID 1 signals.
-# In web mode tini's child is cs16-web, which stops HLDS's process group first.
-ENTRYPOINT ["/usr/bin/tini", "--", "./entrypoint.sh"]
+# tini handles SIGTERM cleanly and forwards it to cs16-server, which stops HLDS's process group first.
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/cs16-server"]

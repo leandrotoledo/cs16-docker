@@ -92,15 +92,10 @@ The licensing boundary is the first design constraint of this repository. **No p
 
 Downloading a bare `.bsp` is rarely enough in GoldSrc: maps can reference external `.wad` texture archives, custom 6-face skybox `.tga` textures, custom `.wav` sounds, `.spr` sprites, or `.mdl` models that Valve's base game does not ship (e.g., `fy_iceworld` needs `lv_marble` from `de_vegas.wad`, which is missing from Steam's CS 1.6 install; `fy_snow` ships 6 `snow*.tga` skybox files and `tk_windStreet.wav`; `fy_pool_day` needs `sound/ambience/sprayer.wav`).
 
-### How `manifest.json` + `verify_maps.py` Enforce Completeness
+### How `manifest.json` + `fetch_assets.py` Enforce Completeness
 
 1. Every map entry in [`manifest.json`](manifest.json) (schema v2) models both its `.bsp` and its explicit `dependencies` array (supporting both bundled archive dependencies and separately fetched external dependencies with independent URL, SHA-256, and license).
-2. [`scripts/fetch_assets.py`](scripts/fetch_assets.py) downloads and SHA-256 verifies every asset and checks every declared dependency exists on disk — aborting `docker build` loudly on any dead link or checksum mismatch.
-3. [`scripts/verify_maps.py`](scripts/verify_maps.py) then audits every installed map's binary **GoldSrc BSP v30** structure against `/opt/steam/hlds/{valve,cstrike}`:
-   - Rejects non-v30 maps (including Source Engine `VBSP` maps) loudly.
-   - Parses **Lump 2 (MIPTEX)** and checks that every external texture (`mip0 == 0`) actually exists in the `WAD3` directory of the map's referenced `.wad` files — failing the build if any texture would render missing/broken.
-   - Parses **Lump 0 (Entities)** and verifies skybox TGAs (`gfx/env/<sky>{bk,dn,ft,lf,rt,up}.tga`), referenced `.wav`/`.spr`/`.mdl` files, and T/CT spawn points all exist.
-   - Generates `maps/<mapname>.res` for custom non-stock dependencies so HLDS includes them in `SVC_RESOURCELIST` for connecting clients.
+2. [`scripts/fetch_assets.py`](scripts/fetch_assets.py) downloads and SHA-256 verifies every asset, checks every declared dependency exists on disk, rejects non-GoldSrc BSP v30 maps (including Source Engine `VBSP`), generates `maps/<mapname>.res` for custom non-stock dependencies, and stages public FastDL assets (+ `.bz2`) — aborting `docker build` loudly on any dead link or checksum mismatch.
 
 ### Tier 1 — Default 4–8 Player LAN Rotation ([`config/mapcycle.txt`](config/mapcycle.txt))
 
@@ -118,7 +113,7 @@ Downloading a bare `.bsp` is rarely enough in GoldSrc: maps can reference extern
 
 > [!NOTE]
 > **Why `aim_texture` instead of `aim_ag_texture2`?**
-> `aim_ag_texture2` (`gamebanana.com/mods/105436`) is a **Counter-Strike: Source** map compiled as Source Engine **VBSP v19** (`magic = "VBSP"`), not GoldSrc BSP v30 — there is no canonical GoldSrc CS 1.6 `aim_ag_texture2.bsp`, and ReHLDS rejects Source VBSP files on load (as does [`scripts/verify_maps.py`](scripts/verify_maps.py) at build time). We include its native GoldSrc CS 1.6 counterpart **`aim_texture`** (`gamebanana.com/mods/94997`, BSP v30, orange/grey dev-texture aim arena) in Tier 1.
+> `aim_ag_texture2` (`gamebanana.com/mods/105436`) is a **Counter-Strike: Source** map compiled as Source Engine **VBSP v19** (`magic = "VBSP"`), not GoldSrc BSP v30 — there is no canonical GoldSrc CS 1.6 `aim_ag_texture2.bsp`, and ReHLDS rejects Source VBSP files on load (as does [`scripts/fetch_assets.py`](scripts/fetch_assets.py) at build time). We include its native GoldSrc CS 1.6 counterpart **`aim_texture`** (`gamebanana.com/mods/94997`, BSP v30, orange/grey dev-texture aim arena) in Tier 1.
 
 ### Tier 2 — Installed Specialty & Classic Maps (via `amx_mapmenu` / `rcon changelevel`)
 
@@ -167,7 +162,7 @@ In-band GoldSrc file transfer (`sv_allowdownload 1`) is throttled by the engine'
 [`docker-compose.yml`](docker-compose.yml) runs a dedicated `nginx:1.27-alpine` sidecar (`cs16-fastdl`) rather than embedding an HTTP server inside the HLDS container:
 - **Single-process hygiene**: `cs16-server` runs only `tini` → `hlds_run` as non-root `steam`.
 - **Zero tick jitter**: Concurrent LAN downloads run in nginx without touching the 1000 FPS HLDS process.
-- **Strict secret isolation**: At build time, [`scripts/verify_maps.py`](scripts/verify_maps.py) stages **only** public client-downloadable custom assets (`maps/*.bsp`, `maps/*.res`, custom map dependencies, `sound/AQS/*.wav`) **plus `.bz2` compressed copies** (which CS 1.6 clients request automatically for 3–5× smaller transfers). At startup, `entrypoint.sh` syncs only those public assets into the `fastdl_data` volume mounted **read-only** into nginx, and [`fastdl/nginx.conf`](fastdl/nginx.conf) explicitly returns `404` for `.cfg`, `.ini`, `.so`, `.amxx`, `.log`, and dotfiles. `server.cfg`, `users.ini`, and `rcon_password` are never exposed.
+- **Strict secret isolation**: At build time, [`scripts/fetch_assets.py`](scripts/fetch_assets.py) stages **only** public client-downloadable custom assets (`maps/*.bsp`, `maps/*.res`, custom map dependencies, `sound/AQS/*.wav`) **plus `.bz2` compressed copies** (which CS 1.6 clients request automatically for 3–5× smaller transfers). At startup, [`server/bootstrap.go`](server/bootstrap.go) syncs only those public assets into the `fastdl_data` volume mounted **read-only** into nginx, and [`fastdl/nginx.conf`](fastdl/nginx.conf) explicitly returns `404` for `.cfg`, `.ini`, `.so`, `.amxx`, `.log`, and dotfiles. `server.cfg`, `users.ini`, and `rcon_password` are never exposed.
 
 ### Enabling FastDL for Your LAN or Pointing at Your Own Host
 
@@ -195,7 +190,7 @@ In-band GoldSrc file transfer (`sv_allowdownload 1`) is throttled by the engine'
 | `27015` | **UDP** | Primary CS 1.6 gameplay traffic, A2S server browser queries, and GoldSrc UDP RCON. |
 | `27015` | **TCP** | TCP HLDS/RCON compatibility. |
 | `8080` | **TCP** | Bundled `fastdl` nginx HTTP sidecar serving `/cstrike/` (configurable via `FASTDL_PORT`). |
-| `8027` | **TCP** | *(Optional)* cs16-web front end, published on `WEB_BIND` (default `127.0.0.1`; LAN addresses only). |
+| `8027` | **TCP** | Integrated 2003 HLDS web UI (`cs16-server`), published on `WEB_BIND` (default `127.0.0.1`; LAN addresses only). |
 | `26900` | **UDP** | *(Optional)* Steam/VAC communication. Commented out in `docker-compose.yml` for LAN play (`SV_LAN=1`); uncomment if hosting on the internet (`SV_LAN=0`). |
 
 ---
@@ -228,7 +223,7 @@ Edit [`config/addons/amxmodx/configs/users.ini`](config/addons/amxmodx/configs/u
 
 ## Customizing Without Rebuilding (`./config`)
 
-`docker-compose.yml` bind-mounts `./config` into `/config` (read-only). On startup, [`scripts/entrypoint.sh`](scripts/entrypoint.sh) overlays `./config/` onto `/opt/steam/hlds/cstrike/` and syncs any user-added maps/WADs/sounds into the FastDL volume.
+`docker-compose.yml` bind-mounts `./config` into `/config` (read-only). On startup, [`server/bootstrap.go`](server/bootstrap.go) overlays `./config/` onto `/opt/steam/hlds/cstrike/` and syncs any user-added maps/WADs/sounds into the FastDL volume.
 
 - **Gameplay defaults**: edit [`config/server.cfg`](config/server.cfg) and restart (`docker compose restart cs16`).
 - **Per-map settings**: edit or add files under [`config/addons/amxmodx/configs/maps/`](config/addons/amxmodx/configs/maps/).
@@ -256,24 +251,25 @@ Edit [`config/addons/amxmodx/configs/users.ini`](config/addons/amxmodx/configs/u
 | `AMXX_ADMIN_IP` | *(empty)* | Comma-separated LAN IP(s) granted AMX Mod X admin (`de` flags). |
 | `AMXX_ADMIN_FLAGS` | `abcdefghijklmnopqrstuv` | AMX Mod X access flags for env-configured admins. |
 | `EXTRA_ARGS` | *(empty)* | Extra `hlds_run` flags (e.g. `-pingboost 2`). |
-| `WEB_PASSWORD` | *(empty)* | Enables the cs16-web front end (8+ characters). See [`web/README.md`](web/README.md). |
-| `WEB_BIND` | `127.0.0.1` | Host address the front end is published on (loopback or a LAN IP). |
+| `WEB_BIND` | `127.0.0.1` | Host address the web UI is published on (loopback or a LAN IP; public IPs refused). |
+| `WEB_PORT` | `8027` | Port for the integrated 2003 HLDS web UI. |
+| `WEB_PASSWORD` | *(empty)* | Optional on `127.0.0.1` (no login prompt); required (8+ chars) for any non-loopback `WEB_BIND`. See [`server/README.md`](server/README.md). |
 
 ---
 
-## Optional Web Front End (cs16-web)
+## Integrated Web UI (`cs16-server`)
 
-The image also contains **cs16-web**, a small LAN-only page that recreates the 2003 HLDS dialog in a browser. From its *Start Dedicated Server* dialog you can start and stop the server, change map, watch the live console, send commands, kick players and manage bans. It's off by default. To turn it on, set a password (and optionally your LAN IP) in `.env`:
+The container runs **cs16-server**, a single static Go binary that supervises HLDS and serves a 2003 HLDS-style web UI. From its *Start Dedicated Server* dialog you start and stop HLDS, change map, watch the live console, send commands, kick players, and manage bans.
+
+By default (`docker compose up -d`), the UI listens on `http://127.0.0.1:8027/` with no login prompt on localhost, waiting on the *Start Dedicated Server* dialog. To reach it from other PCs on your LAN, set your LAN IP and a password in `.env`:
 
 ```env
+WEB_BIND=192.168.1.50
 WEB_PASSWORD=pick-a-long-password
-WEB_BIND=192.168.1.50   # default 127.0.0.1 (this machine only)
 ```
 
-Then `docker compose up -d` and open `http://<WEB_BIND>:8027/`. It runs in the same container and supervises HLDS as a child process, with no Docker socket and no extra container. With `WEB_PASSWORD` empty, the server starts exactly as before.
-
 > [!WARNING]
-> The page holds the RCON password and can stop the server. It refuses public `WEB_BIND` addresses and must stay on your LAN. See [`web/README.md`](web/README.md) for the security model and the GoldSrc details (UDP RCON, the `logaddress_add` event feed, and why `STEAM_ID_LAN` players are banned by IP).
+> The page holds the RCON password and can start/stop the server. It refuses public `WEB_BIND` addresses and refuses non-loopback addresses without `WEB_PASSWORD`. See [`server/README.md`](server/README.md) for the security model and the GoldSrc details (UDP RCON, the `logaddress_add` event feed, and why `STEAM_ID_LAN` players are banned by IP).
 
 ---
 

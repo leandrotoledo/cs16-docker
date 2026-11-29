@@ -42,13 +42,13 @@ type Store struct {
 }
 
 // OpenStore loads state.json, or starts from defaults (normally taken from
-// the container's environment) with the server set to run.
+// the container's environment) waiting for Start Server in the dialog.
 func OpenStore(dir string, defaults Settings) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	s := &Store{path: filepath.Join(dir, "state.json")}
-	s.d.Settings, s.d.Running = defaults, true
+	s.d.Settings, s.d.Running = defaults, false
 	b, err := os.ReadFile(s.path)
 	if err == nil {
 		if err := json.Unmarshal(b, &s.d); err != nil {

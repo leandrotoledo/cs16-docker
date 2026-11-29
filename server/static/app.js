@@ -485,4 +485,9 @@ $("#start-form").addEventListener("submit", async (e) => {
 
 // ---- boot ----------------------------------------------------------------------------------------
 
-api("GET", "/api/session").then(connect, () => {});
+api("GET", "/api/session").then((s) => {
+  if (s && s.auth === false) {
+    for (const el of document.querySelectorAll('[data-action="logout"]')) el.hidden = true;
+  }
+  connect();
+}, () => {});

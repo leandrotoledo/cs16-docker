@@ -23,12 +23,12 @@ import (
 )
 
 type Config struct {
+	HLDSDir       string   // /opt/steam/hlds
 	GameDir       string   // /opt/steam/hlds/cstrike
-	StartScript   string   // /opt/steam/hlds/start-hlds.sh
 	ExtraCLI      []string // container arguments, passed through to hlds_run
 	Port          int      // PORT: fixed by the container's port mapping
 	LogPort       int      // loopback UDP port for the log feed
-	StoppedMarker string   // tells healthcheck.sh the stop was intentional
+	StoppedMarker string   // tells healthcheck the stop was intentional
 }
 
 type Event struct {
@@ -222,8 +222,14 @@ func (c *Controller) Start(s Settings) error {
 		}
 	}
 
-	cmd := exec.Command(c.cfg.StartScript, c.cfg.ExtraCLI...)
-	cmd.Dir = filepath.Dir(c.cfg.StartScript)
+	s.Port = c.cfg.Port
+	if err := writeAutoexec(c.cfg.GameDir, s, password, os.Getenv("SV_PASSWORD"), os.Getenv("FASTDL_URL")); err != nil {
+		return fmt.Errorf("writing autoexec.cfg: %v", err)
+	}
+
+	args := hldsArgs(s, os.Getenv("EXTRA_ARGS"), c.cfg.ExtraCLI)
+	cmd := exec.Command(filepath.Join(c.cfg.HLDSDir, "hlds_run"), args...)
+	cmd.Dir = c.cfg.HLDSDir
 	cmd.Env = launchEnv(os.Environ(), s, password)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr // `docker logs` keeps the real console
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -238,7 +244,7 @@ func (c *Controller) Start(s Settings) error {
 	c.rcon.Configure(net.JoinHostPort("127.0.0.1", strconv.Itoa(c.cfg.Port)), password)
 	c.console = nil // a fresh console per server run, as in the original
 	c.publishLocked(Event{"backlog", []string{}})
-	c.consoleLocked(fmt.Sprintf("cs16-web: starting %q on %s (pid %d)", s.Name, s.Map, cmd.Process.Pid))
+	c.consoleLocked(fmt.Sprintf("cs16-server: starting %q on %s (pid %d)", s.Name, s.Map, cmd.Process.Pid))
 	c.changedLocked()
 
 	stored := s
@@ -358,7 +364,7 @@ func launchEnv(base []string, s Settings, password string) []string {
 	var env []string
 	for _, kv := range base {
 		k, _, _ := strings.Cut(kv, "=")
-		if _, over := set[k]; over || k == "RCON_PASSWORD_FILE" || strings.HasPrefix(k, "CS16WEB_") || strings.HasPrefix(k, "WEB_PASSWORD") {
+		if _, over := set[k]; over || k == "RCON_PASSWORD_FILE" || strings.HasPrefix(k, "WEB_PASSWORD") {
 			continue // the game server never sees the web login password
 		}
 		env = append(env, kv)
