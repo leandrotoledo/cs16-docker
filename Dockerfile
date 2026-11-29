@@ -12,7 +12,7 @@ RUN rm -f ./*_test.go && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /c
 FROM ubuntu:24.04
 
 LABEL org.opencontainers.image.title="cs16-docker"
-LABEL org.opencontainers.image.description="Counter-Strike 1.6 dedicated server (ReHLDS + Metamod-R + AMX Mod X + YaPB + Quake Sounds + classic community maps)"
+LABEL org.opencontainers.image.description="Counter-Strike 1.6 dedicated server (ReHLDS + ReGameDLL_CS + Metamod-R + AMX Mod X + YaPB + Quake Sounds + classic community maps)"
 LABEL org.opencontainers.image.source="https://github.com/leandrotoledo/cs16-docker"
 LABEL org.opencontainers.image.licenses="MIT"
 
@@ -67,7 +67,7 @@ RUN rm -f /opt/steam/hlds/libstdc++.so.6 /opt/steam/hlds/libgcc_s.so.1 && \
     echo 10 > /opt/steam/hlds/steam_appid.txt
 
 # 2. Download, SHA-256 verify, and install all third-party assets declared in manifest.json:
-#    ReHLDS, Metamod-R, AMX Mod X (base + cstrike), YaPB, Advanced Quake Sounds, Quake WAVs, and custom maps.
+#    ReHLDS, ReGameDLL_CS, Metamod-R, AMX Mod X (base + cstrike), YaPB, Advanced Quake Sounds, Quake WAVs, and custom maps.
 #    Also checks BSP v30 headers, generates missing .res files, and stages FastDL (.bz2).
 #    Fails loudly on any dead URL, checksum mismatch, Source VBSP map, or missing dependency.
 COPY --chown=steam:steam manifest.json /opt/steam/manifest.json
@@ -78,17 +78,15 @@ RUN --mount=type=secret,id=extra_ca_bundle,target=/tmp/extra-ca.crt,mode=0444,re
       --manifest /opt/steam/manifest.json \
       --target /opt/steam/hlds \
       --fastdl-stage /opt/steam/fastdl && \
+    grep -qa 'ReGameDLL' /opt/steam/hlds/cstrike/dlls/cs.so && \
     rm -f /opt/steam/fetch_assets.py
 
-# 3. Compile Advanced Quake Sounds (AQS.sma) and cs16_mapmodes.sma from Pawn source with amxxpc,
+# 3. Compile Advanced Quake Sounds (AQS.sma) from Pawn source with amxxpc,
 #    tune AQS.ini and YaPB defaults (bots off + telemetry off until enabled), and wire Metamod-R -> AMXX + YaPB.
-COPY --chown=steam:steam plugins/cs16_mapmodes.sma /opt/steam/hlds/cstrike/addons/amxmodx/scripting/cs16_mapmodes.sma
 RUN cd /opt/steam/hlds/cstrike/addons/amxmodx/scripting && \
     chmod +x ./amxxpc && \
     ./amxxpc AQS.sma -o../plugins/AQS.amxx && \
-    ./amxxpc cs16_mapmodes.sma -o../plugins/cs16_mapmodes.amxx && \
     test -s /opt/steam/hlds/cstrike/addons/amxmodx/plugins/AQS.amxx && \
-    test -s /opt/steam/hlds/cstrike/addons/amxmodx/plugins/cs16_mapmodes.amxx && \
     test -s /opt/steam/hlds/cstrike/addons/yapb/bin/yapb.so && \
     sed -i 's/^HEADSHOT ONLY KILLER[[:space:]]*=.*/HEADSHOT ONLY KILLER =  0/' \
       /opt/steam/hlds/cstrike/addons/amxmodx/configs/AQS.ini && \

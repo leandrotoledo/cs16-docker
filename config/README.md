@@ -9,7 +9,7 @@ restart the container (`docker compose restart`) without rebuilding the image.
 - `server.cfg` — Default 4–8 player LAN gameplay, physics, rate, voice, and teardown resets (re-executed on every map change via `mapchangecfgfile "server.cfg"`).
 - `mapcycle.txt` — Automatic default map rotation (all 9 Tier 1 community maps + classic Valve anchors).
 - `motd.txt` — Message of the Day shown when players join.
-- `addons/amxmodx/configs/plugins.ini` — Enabled AMX Mod X plugins (`cs16_mapmodes.amxx`, `AQS.amxx`, and core admin/map plugins).
+- `addons/amxmodx/configs/plugins.ini` — Enabled AMX Mod X plugins (`AQS.amxx` and core admin/map plugins).
 - `addons/amxmodx/configs/modules.ini` — Enabled AMX Mod X modules (`sqlite` enabled for AQS; `fun`, `cstrike`, `hamsandwich` auto-loaded).
 - `addons/amxmodx/configs/maps.ini` — Tier 1, Tier 2, and classic Valve maps shown in `amx_mapmenu` / vote menu.
 - `addons/amxmodx/configs/users.ini` — Static AMX Mod X admin accounts (merged with `AMXX_ADMIN_STEAMID` / `AMXX_ADMIN_IP` env vars at startup).
