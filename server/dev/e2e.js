@@ -199,7 +199,7 @@ async function setCheck(page, id, want) {
   await page.waitForSelector('#start:not([hidden])', { timeout: 30000 });
   log('stopped from the page; container state:', execSync("docker inspect -f '{{.State.Status}}' cs16-server").toString().trim());
   await page.screenshot({ path: SHOTS + '11-stopped.png' });
-  await page.fill('#f-rcon', 'anotherPw');
+  await page.fill('#f-rcon', 's3cretRcon');
   await setCheck(page, 'f-bots', true);
   await page.selectOption('#f-bot-mode', 'fill');
   await page.selectOption('#f-bot-quota', '6');

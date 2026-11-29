@@ -320,6 +320,7 @@ func (c *Controller) resetLocked() {
 	c.startedAt, c.hostname, c.curMap = time.Time{}, "", ""
 	c.players = map[int]*Player{}
 	c.stats = nil
+	c.rcon.Close()
 }
 
 // Stop shuts HLDS down: SIGTERM to its process group, SIGKILL after 10s.
@@ -356,6 +357,7 @@ func (c *Controller) stop(announce bool) error {
 		return errors.New("The server is not running.")
 	}
 	c.intentional, c.phase, c.ready = true, "stopping", false
+	c.rcon.Close()
 	if announce {
 		c.consoleLocked("cs16-web: stopping server")
 	}
@@ -465,14 +467,17 @@ func (c *Controller) tick() {
 func (c *Controller) setup() {
 	out, err := c.rcon.Exec("status", 1500*time.Millisecond)
 	if err != nil {
+		c.mu.Lock()
 		if errors.Is(err, ErrBadPassword) {
-			c.mu.Lock()
 			c.authFailed = true
 			c.lastErr = "The server rejected the RCON password (is rcon_password set in ./config/server.cfg?). Remove it there so the password from the dialog applies."
 			c.messageLocked("RCON", c.lastErr)
 			c.changedLocked()
-			c.mu.Unlock()
+		} else if c.phase == "starting" && !c.startedAt.IsZero() && c.lastErr == "" && time.Since(c.startedAt) >= 30*time.Second {
+			c.lastErr = "HLDS has not answered RCON after 30s. Check `docker logs` for startup errors."
+			c.changedLocked()
 		}
+		c.mu.Unlock()
 		return // still booting
 	}
 
