@@ -175,6 +175,37 @@ func (c *Controller) listMaps() []string {
 
 var reEnvSafe = regexp.MustCompile(`^[^"\r\n\x00]{1,63}$`)
 
+type BotSettings struct {
+	BotsEnabled      bool   `json:"botsEnabled"`
+	BotQuotaMode     string `json:"botQuotaMode"`
+	BotQuota         int    `json:"botQuota"`
+	BotDifficulty    int    `json:"botDifficulty"`
+	BotWaitForPlayer bool   `json:"botWaitForPlayer"`
+}
+
+func (b *BotSettings) validate() error {
+	b.BotQuotaMode = strings.ToLower(strings.TrimSpace(b.BotQuotaMode))
+	switch {
+	case b.BotQuotaMode != "fill" && b.BotQuotaMode != "normal":
+		return errors.New("Bot Mode must be fill or normal.")
+	case b.BotQuota < 1 || b.BotQuota > 32:
+		return errors.New("Bot count must be between 1 and 32.")
+	case b.BotDifficulty < 0 || b.BotDifficulty > 4:
+		return errors.New("Bot Difficulty must be between 0 (Beginner) and 4 (Expert).")
+	}
+	return nil
+}
+
+func (s *Settings) botSettings() BotSettings {
+	return BotSettings{
+		BotsEnabled:      s.BotsEnabled,
+		BotQuotaMode:     s.BotQuotaMode,
+		BotQuota:         s.BotQuota,
+		BotDifficulty:    s.BotDifficulty,
+		BotWaitForPlayer: s.BotWaitForPlayer,
+	}
+}
+
 func (s *Settings) validate() error {
 	s.Name = strings.TrimSpace(s.Name)
 	switch {
@@ -189,6 +220,11 @@ func (s *Settings) validate() error {
 	case s.RCONPassword != "" && !ValidRCONPassword(s.RCONPassword):
 		return errors.New("RCON Password may not contain spaces, quotes, backslashes or semicolons.")
 	}
+	bs := s.botSettings()
+	if err := bs.validate(); err != nil {
+		return err
+	}
+	s.BotQuotaMode = bs.BotQuotaMode
 	return nil
 }
 
@@ -225,6 +261,9 @@ func (c *Controller) Start(s Settings) error {
 	s.Port = c.cfg.Port
 	if err := writeAutoexec(c.cfg.GameDir, s, password, os.Getenv("SV_PASSWORD"), os.Getenv("FASTDL_URL")); err != nil {
 		return fmt.Errorf("writing autoexec.cfg: %v", err)
+	}
+	if err := writeBotsCfg(c.cfg.GameDir, s); err != nil {
+		return fmt.Errorf("writing bots.cfg: %v", err)
 	}
 
 	args := hldsArgs(s, os.Getenv("EXTRA_ARGS"), c.cfg.ExtraCLI)
@@ -677,6 +716,9 @@ func (c *Controller) BanPlayer(uid int) (Ban, error) {
 	if err != nil {
 		return Ban{}, err
 	}
+	if strings.EqualFold(p.AuthID, "BOT") {
+		return Ban{}, errors.New("CPU bots cannot be banned. Disable bots on the Bots tab instead.")
+	}
 	b := Ban{Name: p.Name, Added: time.Now().UTC()}
 	switch {
 	case UniqueAuthID(p.AuthID):
@@ -763,6 +805,60 @@ func (c *Controller) writeBanFiles() {
 			log.Printf("warning: %v", err)
 		}
 	}
+}
+
+// UpdateBots persists CPU player settings, rewrites cstrike/bots.cfg for
+// future map changes/restarts, and applies them live via RCON if running.
+func (c *Controller) UpdateBots(b BotSettings) error {
+	if err := b.validate(); err != nil {
+		return err
+	}
+	var updated Settings
+	if err := c.store.Update(func(p *persisted) {
+		p.Settings.BotsEnabled = b.BotsEnabled
+		p.Settings.BotQuotaMode = b.BotQuotaMode
+		p.Settings.BotQuota = b.BotQuota
+		p.Settings.BotDifficulty = b.BotDifficulty
+		p.Settings.BotWaitForPlayer = b.BotWaitForPlayer
+		updated = p.Settings
+	}); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(c.cfg.GameDir, 0o755); err != nil {
+		return fmt.Errorf("preparing game dir: %v", err)
+	}
+	if err := writeBotsCfg(c.cfg.GameDir, updated); err != nil {
+		return fmt.Errorf("writing bots.cfg: %v", err)
+	}
+	if c.requireReady() == nil {
+		var cmds []string
+		if !b.BotsEnabled {
+			cmds = []string{`yb_quota "0"`, "yb removebots"}
+		} else {
+			wait := "0"
+			if b.BotWaitForPlayer {
+				wait = "1"
+			}
+			cmds = []string{
+				`yb_autovacate "1"`,
+				`yb_kick_after_player_connect "1"`,
+				fmt.Sprintf(`yb_quota_mode "%s"`, b.BotQuotaMode),
+				fmt.Sprintf(`yb_difficulty "%d"`, b.BotDifficulty),
+				fmt.Sprintf(`yb_join_after_player "%s"`, wait),
+				fmt.Sprintf(`yb_quota "%d"`, b.BotQuota),
+			}
+		}
+		for _, cmd := range cmds {
+			if _, err := c.Command(cmd); err != nil {
+				return err
+			}
+		}
+		go func() { time.Sleep(500 * time.Millisecond); c.refreshStatus() }()
+	}
+	c.mu.Lock()
+	c.changedLocked()
+	c.mu.Unlock()
+	return nil
 }
 
 // Cvars shown on the Configure tab.

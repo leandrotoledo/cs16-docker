@@ -205,10 +205,30 @@ func envDefaults(port int) Settings {
 	if os.Getenv("SV_LAN") == "0" {
 		network = "internet"
 	}
+	botsEnabled := os.Getenv("BOTS_ENABLED") == "1" || strings.EqualFold(os.Getenv("BOTS_ENABLED"), "true")
+	botMode := strings.ToLower(strings.TrimSpace(env("BOT_QUOTA_MODE", "fill")))
+	if botMode != "fill" && botMode != "normal" {
+		botMode = "fill"
+	}
+	botQuota, err := strconv.Atoi(env("BOT_QUOTA", "8"))
+	if err != nil || botQuota < 1 || botQuota > 32 {
+		botQuota = 8
+	}
+	botDiff, err := strconv.Atoi(env("BOT_DIFFICULTY", "2"))
+	if err != nil || botDiff < 0 || botDiff > 4 {
+		botDiff = 2
+	}
+	waitEnv := strings.TrimSpace(env("BOT_JOIN_AFTER_PLAYER", "1"))
+	botWait := waitEnv != "0" && !strings.EqualFold(waitEnv, "false")
 	return Settings{
 		Name: env("SERVER_NAME", "CS 1.6 LAN Server"), Map: env("START_MAP", "de_dust2"),
 		Network: network, MaxPlayers: maxp, Port: port,
-		Secure: !strings.Contains(" "+os.Getenv("EXTRA_ARGS")+" ", " -insecure "),
+		Secure:           !strings.Contains(" "+os.Getenv("EXTRA_ARGS")+" ", " -insecure "),
+		BotsEnabled:      botsEnabled,
+		BotQuotaMode:     botMode,
+		BotQuota:         botQuota,
+		BotDifficulty:    botDiff,
+		BotWaitForPlayer: botWait,
 	}
 }
 

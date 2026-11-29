@@ -10,6 +10,7 @@ let events = null;
 let selectedPlayer = null;
 let selectedBan = null;
 let selectedCvar = null;
+let lastBotsKey = null;
 let history = [];
 let histPos = 0;
 
@@ -149,11 +150,16 @@ function connect() {
 
 // ---- rendering --------------------------------------------------------------------
 
+function isBot(p) {
+  return String((p && p.authid) || "").toUpperCase() === "BOT";
+}
+
 function render(s) {
   s.players = s.players || []; s.bans = s.bans || []; s.stats = s.stats || []; s.maps = s.maps || [];
   state = s;
   const up = s.phase !== "stopped";
   if (!up) {
+    lastBotsKey = null;
     if (shownPhase !== "stopped") fillStartForm(s);
     show("start");
     $("#start-status").textContent = s.error || "";
@@ -163,6 +169,7 @@ function render(s) {
     if (shownPhase === "stopped" || shownPhase === null) selectTab(savedTab());
     show("running");
     renderMain(s);
+    renderBots(s, false);
     renderPlayers(s);
     renderBans(s);
     renderStats(s);
@@ -183,6 +190,12 @@ function mapList(s) {
   return maps;
 }
 
+function syncStartBotUI() {
+  const on = $("#f-bots").checked;
+  for (const el of $$("[data-start-bot]")) el.hidden = !on;
+  $("#f-bot-quota-label").textContent = $("#f-bot-mode").value === "normal" ? "Bot count" : "Target players";
+}
+
 function fillStartForm(s) {
   const st = s.settings;
   $("#f-name").value = st.name;
@@ -196,6 +209,37 @@ function fillStartForm(s) {
   $("#f-port").value = String(st.port);
   $("#f-rcon").value = "";
   $("#f-secure").checked = !!st.secure;
+
+  const quota = $("#f-bot-quota");
+  if (!quota.options.length) for (let i = 1; i <= 32; i++) quota.append(option(String(i)));
+  $("#f-bots").checked = !!st.botsEnabled;
+  $("#f-bot-mode").value = st.botQuotaMode === "normal" ? "normal" : "fill";
+  quota.value = String(st.botQuota || 8);
+  $("#f-bot-diff").value = String(st.botDifficulty ?? 2);
+  $("#f-bot-wait").checked = st.botWaitForPlayer !== false;
+  syncStartBotUI();
+}
+
+function syncBotsTabUI() {
+  const on = $("#b-enabled").checked;
+  for (const el of ["#b-mode", "#b-quota", "#b-diff", "#b-wait"]) $(el).disabled = !on;
+  $("#b-quota-label").textContent = $("#b-mode").value === "normal" ? "Bot count" : "Target players";
+}
+
+function renderBots(s, force) {
+  const st = s.settings;
+  const quota = $("#b-quota");
+  if (!quota.options.length) for (let i = 1; i <= 32; i++) quota.append(option(String(i)));
+  const key = JSON.stringify([!!st.botsEnabled, st.botQuotaMode, st.botQuota, st.botDifficulty, st.botWaitForPlayer]);
+  if (force || key !== lastBotsKey) {
+    lastBotsKey = key;
+    $("#b-enabled").checked = !!st.botsEnabled;
+    $("#b-mode").value = st.botQuotaMode === "normal" ? "normal" : "fill";
+    quota.value = String(st.botQuota || 8);
+    $("#b-diff").value = String(st.botDifficulty ?? 2);
+    $("#b-wait").checked = st.botWaitForPlayer !== false;
+    syncBotsTabUI();
+  }
 }
 
 function renderMain(s) {
@@ -203,7 +247,12 @@ function renderMain(s) {
   $("#win-title").textContent = s.hostname || s.settings.name || "Counter-Strike";
   $("#m-name").value = s.hostname || s.settings.name;
   $("#m-network").value = s.settings.network === "internet" ? "Internet" : "LAN";
-  $("#m-players").value = `${s.players.filter((p) => p.state === "active").length} / ${s.maxPlayers || s.settings.maxPlayers}`;
+  const active = s.players.filter((p) => p.state === "active");
+  const activeBots = active.filter(isBot).length;
+  const maxP = s.maxPlayers || s.settings.maxPlayers;
+  $("#m-players").value = activeBots > 0
+    ? `${active.length} / ${maxP} (${activeBots} bot${activeBots === 1 ? "" : "s"})`
+    : `${active.length} / ${maxP}`;
   $("#m-address").value = `${location.hostname}:${s.settings.port}`;
   const sel = $("#m-map");
   if (document.activeElement !== sel) {
@@ -217,7 +266,7 @@ function renderMain(s) {
   const status = $("#main-status");
   status.textContent = s.error || label[s.phase] || "";
   status.classList.toggle("err", !!s.error);
-  for (const b of $$("#running button[data-action=changelevel], #running button[data-action=kick], #running button[data-action=ban], #console-form button"))
+  for (const b of $$("#running button[data-action=changelevel], #running button[data-action=kick], #running button[data-action=ban], #running button[data-action=apply-bots], #console-form button"))
     b.disabled = !s.ready;
   tickUptime();
 }
@@ -252,7 +301,11 @@ function renderPlayers(s) {
   });
   tb.replaceChildren(...rows);
   if (!s.players.some((p) => p.userid === selectedPlayer)) selectedPlayer = null;
-  $("#players-count").textContent = `${s.players.length} player${s.players.length === 1 ? "" : "s"}`;
+  const totalBots = s.players.filter(isBot).length;
+  const baseCount = `${s.players.length} player${s.players.length === 1 ? "" : "s"}`;
+  $("#players-count").textContent = totalBots > 0 ? `${baseCount} (${totalBots} bot${totalBots === 1 ? "" : "s"})` : baseCount;
+  const selP = playerByUid(selectedPlayer);
+  $("button[data-action=ban]").disabled = !s.ready || (!!selP && isBot(selP));
 }
 
 function renderBans(s) {
@@ -358,6 +411,7 @@ function selectTab(name) {
   }
   try { localStorage.setItem("cs16web.tab", name); } catch (_) { /* ignore */ }
   if (name === "configure") loadCvars();
+  if (name === "bots" && state) { $("#bots-status").textContent = ""; renderBots(state, true); }
   if (name === "console") { const el = $("#console"); el.scrollTop = el.scrollHeight; $("#console-cmd").focus(); }
   if (name === "statistics" && state) drawGraph(state.stats);
 }
@@ -427,6 +481,7 @@ const actions = {
   async ban() {
     const p = playerByUid(selectedPlayer);
     if (!p) return msgbox("Ban", "Select a player first.");
+    if (isBot(p)) return msgbox("Ban", "CPU bots cannot be banned. Disable bots on the Bots tab instead.");
     const byId = /^(STEAM|VALVE)_\d:\d:\d+$/i.test(p.authid);
     const ip = (p.address || "").split(":")[0];
     const how = byId
@@ -454,12 +509,35 @@ const actions = {
     });
   },
   "load-cvars": loadCvars,
+  async "apply-bots"() {
+    const status = $("#bots-status");
+    status.textContent = "Applying...";
+    await act(async () => {
+      await api("POST", "/api/bots", {
+        botsEnabled: $("#b-enabled").checked,
+        botQuotaMode: $("#b-mode").value,
+        botQuota: parseInt($("#b-quota").value, 10) || 8,
+        botDifficulty: parseInt($("#b-diff").value, 10),
+        botWaitForPlayer: $("#b-wait").checked,
+      });
+      status.textContent = $("#b-enabled").checked ? "Bot settings applied." : "Bots disabled.";
+    });
+    if (status.textContent === "Applying...") status.textContent = "";
+  },
 };
 
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-action]");
   if (b && !b.disabled && actions[b.dataset.action]) { e.preventDefault(); actions[b.dataset.action](); }
 });
+
+$("#f-bots").addEventListener("change", syncStartBotUI);
+$("#f-bot-mode").addEventListener("change", syncStartBotUI);
+$("#b-enabled").addEventListener("change", () => { $("#bots-status").textContent = ""; syncBotsTabUI(); });
+$("#b-mode").addEventListener("change", () => { $("#bots-status").textContent = ""; syncBotsTabUI(); });
+$("#b-quota").addEventListener("change", () => { $("#bots-status").textContent = ""; });
+$("#b-diff").addEventListener("change", () => { $("#bots-status").textContent = ""; });
+$("#b-wait").addEventListener("change", () => { $("#bots-status").textContent = ""; });
 
 $("#start-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -471,6 +549,11 @@ $("#start-form").addEventListener("submit", async (e) => {
     port: parseInt($("#f-port").value, 10) || 0,
     rconPassword: $("#f-rcon").value,
     secure: $("#f-secure").checked,
+    botsEnabled: $("#f-bots").checked,
+    botQuotaMode: $("#f-bot-mode").value,
+    botQuota: parseInt($("#f-bot-quota").value, 10) || 8,
+    botDifficulty: parseInt($("#f-bot-diff").value, 10),
+    botWaitForPlayer: $("#f-bot-wait").checked,
   };
   $("#start-btn").disabled = true;
   $("#start-status").textContent = "Starting server...";
