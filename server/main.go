@@ -129,6 +129,27 @@ func main() {
 		os.Exit(0)
 	}()
 
+	fastdlPort, err := strconv.Atoi(env("FASTDL_PORT", "8080"))
+	if err != nil || fastdlPort < 0 || fastdlPort > 65535 {
+		log.Fatal("FASTDL_PORT must be 0 (disabled) or a port number between 1 and 65535")
+	}
+	if fastdlPort > 0 {
+		fastdlAddr := net.JoinHostPort("0.0.0.0", strconv.Itoa(fastdlPort))
+		fastdlSrv := &http.Server{
+			Addr:              fastdlAddr,
+			Handler:           newFastDLHandler(env("CONFIG_MOUNT", "/config"), env("FASTDL_STAGE", "/opt/steam/fastdl")),
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+		go func() {
+			log.Printf("FastDL HTTP server on http://%s/cstrike/", fastdlAddr)
+			if err := fastdlSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Fatalf("fastdl server: %v", err)
+			}
+		}()
+	} else {
+		log.Printf("built-in FastDL disabled (FASTDL_PORT=0)")
+	}
+
 	// Inside Docker the host port mapping (WEB_BIND) controls exposure; outside
 	// Docker we bind directly to WEB_BIND.
 	listenAddr := net.JoinHostPort(webBind, webPort)

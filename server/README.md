@@ -23,7 +23,7 @@ WEB_PASSWORD=pick-a-long-password
 ## How it runs in the container
 
 ```text
-tini ─ cs16-server (one-time setup: config sync, FastDL, AMXX admins; serves web UI)
+tini ─ cs16-server (one-time setup: config sync, AMXX admins; serves web UI :8027 & FastDL :8080)
          └─ hlds_run → hlds_linux  (own process group, started/stopped from the dialog)
 ```
 

@@ -22,13 +22,11 @@ var fastDLExtensions = map[string]bool{
 }
 
 // bootstrapContainer performs the one-time container setup on startup:
-// RCON secret file, /config overlay, /fastdl sync, FASTDL_URL normalization,
-// and idempotent AMX Mod X admin injection.
+// RCON secret file, /config overlay, FASTDL_URL normalization, and
+// idempotent AMX Mod X admin injection.
 func bootstrapContainer(hldsDir string) error {
 	cstrikeDir := filepath.Join(hldsDir, "cstrike")
 	configMount := env("CONFIG_MOUNT", "/config")
-	fastdlStage := env("FASTDL_STAGE", "/opt/steam/fastdl")
-	fastdlMount := env("FASTDL_MOUNT", "/fastdl")
 
 	loadRCONPassword()
 
@@ -39,10 +37,6 @@ func bootstrapContainer(hldsDir string) error {
 		}); err != nil {
 			return fmt.Errorf("sync config: %w", err)
 		}
-	}
-
-	if err := syncFastDL(fastdlStage, fastdlMount, configMount); err != nil {
-		return fmt.Errorf("sync fastdl: %w", err)
 	}
 
 	if u := os.Getenv("FASTDL_URL"); u != "" && !strings.HasSuffix(u, "/") {
@@ -80,21 +74,6 @@ func loadRCONPassword() {
 func dirHasFiles(dir string) bool {
 	entries, err := os.ReadDir(dir)
 	return err == nil && len(entries) > 0
-}
-
-func isWritableDir(dir string) bool {
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return false
-	}
-	f, err := os.CreateTemp(dir, ".write-probe-*")
-	if err != nil {
-		return false
-	}
-	name := f.Name()
-	f.Close()
-	os.Remove(name)
-	return true
 }
 
 func copyFile(src, dst string) error {
@@ -163,49 +142,6 @@ func isFastDLAsset(rel string) bool {
 	lower := strings.ToLower(slash)
 	lower = strings.TrimSuffix(lower, ".bz2")
 	return fastDLExtensions[filepath.Ext(lower)]
-}
-
-func syncFastDL(stageDir, mountDir, configMount string) error {
-	if !isWritableDir(mountDir) || !dirHasFiles(stageDir) {
-		return nil
-	}
-	log.Printf("syncing FastDL assets into %s", mountDir)
-	// Clear previous staged contents (never removing mountDir itself).
-	entries, err := os.ReadDir(mountDir)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if err := os.RemoveAll(filepath.Join(mountDir, e.Name())); err != nil {
-			return err
-		}
-	}
-	if err := copyDir(stageDir, mountDir, nil); err != nil {
-		return err
-	}
-	if !dirHasFiles(configMount) {
-		return nil
-	}
-	return filepath.WalkDir(configMount, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(configMount, path)
-		if err != nil || rel == "." {
-			return err
-		}
-		slash := filepath.ToSlash(rel)
-		if d.IsDir() {
-			if slash == "addons" || strings.HasPrefix(slash, "addons/") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !isFastDLAsset(rel) {
-			return nil
-		}
-		return copyFile(path, filepath.Join(mountDir, rel))
-	})
 }
 
 func syncAMXXAdmins(usersIni, steamIDsCSV, ipsCSV, flags string) error {

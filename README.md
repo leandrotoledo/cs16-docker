@@ -2,7 +2,7 @@
 
 A self-contained, batteries-included **Counter-Strike 1.6** dedicated server in Docker, designed for 4–8 player LAN games.
 
-Includes **ReHLDS**, **Metamod-R**, **AMX Mod X**, **Advanced Quake Sounds** (compiled from source with classic announcer WAVs), a curated **two-tier community map pack** with build-time BSP/WAD dependency verification, automatic **per-map gameplay configs with clean teardown**, and a hardened **nginx FastDL HTTP sidecar** — ready out of the box with zero manual post-install steps.
+Includes **ReHLDS**, **Metamod-R**, **AMX Mod X**, **Advanced Quake Sounds** (compiled from source with classic announcer WAVs), a curated **two-tier community map pack** with build-time BSP v30 checks, automatic **per-map gameplay configs with clean teardown**, an integrated **2003 HLDS web UI**, and a built-in read-only **FastDL HTTP server** — all in a single container with zero manual post-install steps.
 
 Inspired by the structure and operational discipline of [JamesIves/hlds-docker](https://github.com/JamesIves/hlds-docker) (MIT), narrowed exclusively to Counter-Strike 1.6 (`cstrike`).
 
@@ -16,10 +16,11 @@ cd cs16-docker
 docker compose up
 ```
 
-The first run builds the image locally (fetching Valve HLDS via SteamCMD plus all pinned assets from [`manifest.json`](manifest.json), verifying every map's BSP/WAD dependencies, and staging compressed FastDL files) and starts:
+The first run builds the image locally (fetching Valve HLDS via SteamCMD plus all pinned assets from [`manifest.json`](manifest.json) and staging compressed FastDL files) and starts a single container (`cs16-server`):
 
-- `cs16-server` on port **27015** (UDP/TCP, `SV_LAN=1`, `de_dust2`)
-- `cs16-fastdl` (`nginx:1.27-alpine`) on port **8080** (HTTP FastDL sidecar serving `/cstrike/`)
+- **27015** (UDP/TCP) — Counter-Strike 1.6 game server (ReHLDS)
+- **8027** (TCP) — Integrated 2003 HLDS web UI (`127.0.0.1` by default, passwordless on localhost)
+- **8080** (TCP) — Built-in read-only FastDL HTTP server serving `/cstrike/` (set `FASTDL_PORT=0` to disable)
 
 To configure your LAN IP for fast HTTP map downloads, set an RCON password, or add AMX Mod X admins:
 
@@ -157,28 +158,28 @@ All per-map `.cfg` files live in [`config/addons/amxmodx/configs/maps/`](config/
 
 In-band GoldSrc file transfer (`sv_allowdownload 1`) is throttled by the engine's UDP netchan (even with ReHLDS's `sv_rehlds_force_dlmax 1`). Serving custom maps, WADs, skyboxes, and Quake WAVs over HTTP (`sv_downloadurl`) cuts map switches from minutes to a fraction of a second.
 
-### Why a Sidecar Instead of Running HTTP Inside the HLDS Container?
+### Built-in Read-Only FastDL Listener
 
-[`docker-compose.yml`](docker-compose.yml) runs a dedicated `nginx:1.27-alpine` sidecar (`cs16-fastdl`) rather than embedding an HTTP server inside the HLDS container:
-- **Single-process hygiene**: `cs16-server` runs only `tini` → `hlds_run` as non-root `steam`.
-- **Zero tick jitter**: Concurrent LAN downloads run in nginx without touching the 1000 FPS HLDS process.
-- **Strict secret isolation**: At build time, [`scripts/fetch_assets.py`](scripts/fetch_assets.py) stages **only** public client-downloadable custom assets (`maps/*.bsp`, `maps/*.res`, custom map dependencies, `sound/AQS/*.wav`) **plus `.bz2` compressed copies** (which CS 1.6 clients request automatically for 3–5× smaller transfers). At startup, [`server/bootstrap.go`](server/bootstrap.go) syncs only those public assets into the `fastdl_data` volume mounted **read-only** into nginx, and [`fastdl/nginx.conf`](fastdl/nginx.conf) explicitly returns `404` for `.cfg`, `.ini`, `.so`, `.amxx`, `.log`, and dotfiles. `server.cfg`, `users.ini`, and `rcon_password` are never exposed.
+[`cs16-server`](server/fastdl.go) runs a dedicated, isolated `http.Server` on `0.0.0.0:${FASTDL_PORT:-8080}` (completely separate from the `:8027` admin web UI):
+- **Single-container simplicity**: No nginx sidecar, no `fastdl_data` volume, and no startup file copy.
+- **Strict secret isolation**: Serves `GET`/`HEAD` requests under `/cstrike/` only for allowlisted public client extensions (`.bsp`, `.wad`, `.wav`, `.tga`, `.spr`, `.mdl`, `.bmp`, `.res`, plus `.bz2` variants) from `/config` (user-added maps, checked first) and `/opt/steam/fastdl` (build-staged manifest assets + `.bz2` copies). Requests for `.cfg`, `.ini`, `addons/`, dotfiles, directories, path traversal, or `/api/*` all return `404`.
+- **Instant user maps**: Dropping a new `.bsp` or `.wad` into `./config/` makes it immediately downloadable over FastDL without restarting.
 
 ### Enabling FastDL for Your LAN or Pointing at Your Own Host
 
 > [!IMPORTANT]
 > `sv_downloadurl` is evaluated **by each player's CS 1.6 client**, not by the server. Never set it to `http://localhost:...` for a LAN party (friends would query their own PCs). Also note that CS 1.6's legacy HTTP client requires plain **`http://`** (not `https://`) and a trailing `/`.
 
-- **Using the bundled `fastdl` sidecar on LAN**: set `FASTDL_URL` in `.env` to your Docker host's LAN IP:
+- **Using the built-in FastDL server on LAN**: set `FASTDL_URL` in `.env` to your Docker host's LAN IP:
   ```env
   FASTDL_PORT=8080
   FASTDL_URL=http://192.168.1.50:8080/cstrike/
   ```
-- **Pointing at your own external HTTP server / reverse proxy / S3 bucket**: copy the staged files out (`docker compose cp cs16:/opt/steam/fastdl/. ./my-fastdl-cstrike/`), upload them to your HTTP host under `/cstrike/`, and set:
+- **Pointing at your own external HTTP server / reverse proxy / S3 bucket**: copy the staged files out (`docker compose cp cs16:/opt/steam/fastdl/. ./my-fastdl-cstrike/`), upload them to your HTTP host under `/cstrike/`, set `FASTDL_PORT=0` to disable the built-in listener, and set:
   ```env
+  FASTDL_PORT=0
   FASTDL_URL=http://maps.example.com/cstrike/
   ```
-  (You can then start only the game server with `docker compose up -d cs16`.)
 - **Default fallback**: if `FASTDL_URL` is left empty, `sv_downloadurl` is `""` and clients download cleanly in-band via `sv_allowdownload 1` + `sv_rehlds_force_dlmax 1`.
 
 ---
@@ -189,7 +190,7 @@ In-band GoldSrc file transfer (`sv_allowdownload 1`) is throttled by the engine'
 | :--- | :--- | :--- |
 | `27015` | **UDP** | Primary CS 1.6 gameplay traffic, A2S server browser queries, and GoldSrc UDP RCON. |
 | `27015` | **TCP** | TCP HLDS/RCON compatibility. |
-| `8080` | **TCP** | Bundled `fastdl` nginx HTTP sidecar serving `/cstrike/` (configurable via `FASTDL_PORT`). |
+| `8080` | **TCP** | Built-in read-only FastDL HTTP server serving `/cstrike/` (configurable via `FASTDL_PORT`; set `0` to disable). |
 | `8027` | **TCP** | Integrated 2003 HLDS web UI (`cs16-server`), published on `WEB_BIND` (default `127.0.0.1`; LAN addresses only). |
 | `26900` | **UDP** | *(Optional)* Steam/VAC communication. Commented out in `docker-compose.yml` for LAN play (`SV_LAN=1`); uncomment if hosting on the internet (`SV_LAN=0`). |
 
@@ -223,7 +224,7 @@ Edit [`config/addons/amxmodx/configs/users.ini`](config/addons/amxmodx/configs/u
 
 ## Customizing Without Rebuilding (`./config`)
 
-`docker-compose.yml` bind-mounts `./config` into `/config` (read-only). On startup, [`server/bootstrap.go`](server/bootstrap.go) overlays `./config/` onto `/opt/steam/hlds/cstrike/` and syncs any user-added maps/WADs/sounds into the FastDL volume.
+`docker-compose.yml` bind-mounts `./config` into `/config` (read-only). On startup, [`server/bootstrap.go`](server/bootstrap.go) overlays `./config/` onto `/opt/steam/hlds/cstrike/`, and [`server/fastdl.go`](server/fastdl.go) serves any user-added maps/WADs/sounds directly over FastDL.
 
 - **Gameplay defaults**: edit [`config/server.cfg`](config/server.cfg) and restart (`docker compose restart cs16`).
 - **Per-map settings**: edit or add files under [`config/addons/amxmodx/configs/maps/`](config/addons/amxmodx/configs/maps/).
@@ -245,7 +246,7 @@ Edit [`config/addons/amxmodx/configs/users.ini`](config/addons/amxmodx/configs/u
 | `RCON_PASSWORD` | `changeme` | RCON password (warns on startup if left as `changeme`). |
 | `RCON_PASSWORD_FILE` | *(empty)* | Optional path to a mounted secret file containing the RCON password. |
 | `SV_PASSWORD` | *(empty)* | Optional server join password. |
-| `FASTDL_PORT` | `8080` | Host port exposed by the `fastdl` nginx sidecar. |
+| `FASTDL_PORT` | `8080` | Port for the built-in read-only FastDL HTTP server (`0` disables it). |
 | `FASTDL_URL` | *(empty)* | HTTP `sv_downloadurl` sent to clients (e.g. `http://192.168.1.50:8080/cstrike/`). |
 | `AMXX_ADMIN_STEAMID` | *(empty)* | Comma-separated SteamID(s) granted AMX Mod X admin (`ce` flags). |
 | `AMXX_ADMIN_IP` | *(empty)* | Comma-separated LAN IP(s) granted AMX Mod X admin (`de` flags). |
