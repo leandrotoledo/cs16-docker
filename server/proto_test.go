@@ -88,11 +88,76 @@ func TestRCON(t *testing.T) {
 			t.Fatalf("want ErrBadPassword, got %v", err)
 		}
 	}
-	if badPw.Load() != 1 {
-		t.Fatalf("bad password was retried %d times; HLDS bans after a few", badPw.Load())
+	if badPw.Load() != 2 {
+		t.Fatalf("bad password was retried %d times; expected 2 (initial + 1 challenge refresh)", badPw.Load())
 	}
 	if _, err := r.Exec("a\nb", time.Second); err == nil {
 		t.Fatal("newline accepted")
+	}
+}
+
+func TestRCONRestartAndStaleChallenge(t *testing.T) {
+	// ReHLDS-style server: replies bare "Bad rcon_password.\n" on stale challenge.
+	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var challenge atomic.Int32
+	challenge.Store(101)
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, from, err := c.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			s := string(buf[4:n])
+			switch {
+			case s == "challenge rcon\n":
+				c.WriteToUDP([]byte(fmt.Sprintf("\xff\xff\xff\xffchallenge rcon %d\n\x00", challenge.Load())), from)
+			case strings.HasPrefix(s, "rcon "):
+				f := strings.SplitN(strings.TrimSuffix(s, "\n"), " ", 4)
+				var out string
+				if f[1] != fmt.Sprint(challenge.Load()) || f[2] != `"secret"` {
+					out = "Bad rcon_password.\n"
+				} else {
+					out = "ran " + f[3] + "\n"
+				}
+				c.WriteToUDP([]byte("\xff\xff\xff\xffl"+out+"\x00\x00"), from)
+			}
+		}
+	}()
+
+	addr := c.LocalAddr().String()
+	r := &RCON{}
+	r.Configure(addr, "secret")
+	if out, err := r.Exec("status", time.Second); err != nil || out != "ran status\n" {
+		t.Fatalf("initial exec: %q %v", out, err)
+	}
+
+	// Simulate HLDS restart with the exact same addr and password.
+	challenge.Store(202)
+	r.Configure(addr, "secret")
+	if r.challenge != "" || r.locked {
+		t.Fatalf("Configure with same addr+password did not reset state: challenge=%q locked=%v", r.challenge, r.locked)
+	}
+	if out, err := r.Exec("status", time.Second); err != nil || out != "ran status\n" {
+		t.Fatalf("restart with same addr+password: %q %v", out, err)
+	}
+
+	// Simulate mid-session stale challenge returning bare "Bad rcon_password.\n".
+	challenge.Store(303)
+	if out, err := r.Exec("stats", time.Second); err != nil || out != "ran stats\n" {
+		t.Fatalf("stale challenge recovery on bare Bad rcon_password: %q %v", out, err)
+	}
+	if r.locked {
+		t.Fatal("client should not be locked after recovering from stale challenge")
+	}
+
+	r.Close()
+	if r.challenge != "" || r.locked || r.addr != "" {
+		t.Fatalf("Close did not clear state: %+v", r)
 	}
 }
 

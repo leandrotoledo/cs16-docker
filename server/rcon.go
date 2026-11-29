@@ -48,14 +48,11 @@ type RCON struct {
 	locked    bool // set after a bad password; cleared by Configure
 }
 
-// Configure points the client at a server. Changing either value drops the
-// cached socket and challenge.
+// Configure points the client at a server and resets any cached socket,
+// challenge, and lockout state so a restarted HLDS process starts fresh.
 func (r *RCON) Configure(addr, password string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if addr == r.addr && password == r.password {
-		return
-	}
 	r.closeLocked()
 	r.addr, r.password, r.locked = addr, password, false
 }
@@ -64,7 +61,7 @@ func (r *RCON) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closeLocked()
-	r.addr = ""
+	r.addr, r.locked = "", false
 }
 
 func (r *RCON) closeLocked() {
@@ -106,6 +103,10 @@ func (r *RCON) Exec(cmd string, timeout time.Duration) (string, error) {
 			r.challenge = "" // challenge expired or server restarted: refresh once
 			continue
 		case strings.HasPrefix(out, "Bad rcon_password."):
+			if attempt == 0 {
+				r.challenge = "" // ReHLDS also replies bare "Bad rcon_password." on a stale challenge
+				continue
+			}
 			r.locked = true
 			return "", ErrBadPassword
 		}

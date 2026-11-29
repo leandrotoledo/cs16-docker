@@ -226,10 +226,8 @@ func (s *server) rcon(line string, from *net.UDPAddr) {
 		s.logf("%sRcon: \"%s\" from \"%s\"", bad, strings.TrimPrefix(line, "rcon"), from.String())
 	}
 	switch valid {
-	case 1:
+	case 1, 2:
 		out.WriteString("Bad rcon_password.\n")
-	case 2:
-		out.WriteString("Bad rcon_password.\nBad challenge.\n")
 	default:
 		// Skip "rcon", challenge and password tokens (COM_Parse x3).
 		rest := line
