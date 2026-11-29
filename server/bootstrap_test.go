@@ -86,36 +86,6 @@ func TestWriteAutoexecAndAMXXAdmins(t *testing.T) {
 	}
 }
 
-func TestSyncFastDLFiltersSecrets(t *testing.T) {
-	tmp := t.TempDir()
-	stage := filepath.Join(tmp, "stage")
-	mount := filepath.Join(tmp, "mount")
-	cfg := filepath.Join(tmp, "config")
-	os.MkdirAll(filepath.Join(stage, "maps"), 0o755)
-	os.MkdirAll(mount, 0o755)
-	os.MkdirAll(filepath.Join(cfg, "maps"), 0o755)
-	os.MkdirAll(filepath.Join(cfg, "addons", "amxmodx"), 0o755)
-
-	os.WriteFile(filepath.Join(stage, "maps", "fy_iceworld.bsp"), []byte("bsp"), 0o644)
-	os.WriteFile(filepath.Join(cfg, "maps", "custom.bsp"), []byte("custom"), 0o644)
-	os.WriteFile(filepath.Join(cfg, "server.cfg"), []byte("rcon_password secret"), 0o644)
-	os.WriteFile(filepath.Join(cfg, "addons", "amxmodx", "users.ini"), []byte("secret"), 0o644)
-
-	if err := syncFastDL(stage, mount, cfg); err != nil {
-		t.Fatal(err)
-	}
-	for _, rel := range []string{"maps/fy_iceworld.bsp", "maps/custom.bsp"} {
-		if _, err := os.Stat(filepath.Join(mount, rel)); err != nil {
-			t.Errorf("missing expected fastdl file %s: %v", rel, err)
-		}
-	}
-	for _, secret := range []string{"server.cfg", "addons/amxmodx/users.ini"} {
-		if _, err := os.Stat(filepath.Join(mount, secret)); err == nil {
-			t.Errorf("secret leaked into fastdl: %s", secret)
-		}
-	}
-}
-
 func TestRunHealthcheck(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "stopped")
 	os.WriteFile(marker, nil, 0o644)

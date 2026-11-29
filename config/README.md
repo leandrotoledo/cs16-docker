@@ -18,7 +18,7 @@ restart the container (`docker compose restart`) without rebuilding the image.
 ## Adding Custom Maps, Plugins, or Overriding Quake Sounds
 
 - **Add a per-map config**: create `config/addons/amxmodx/configs/maps/<mapname>.cfg` (or `prefix_<prefix>.cfg`) and restart. Defaults are automatically restored by `server.cfg` when the next map loads.
-- **Add a custom map at runtime**: drop `.bsp` (and any `.wad`/`.res`/`.wav`/`.tga` dependencies) into `./config/` matching the `cstrike/` layout — `entrypoint.sh` syncs them into both `cstrike/` and the FastDL HTTP sidecar volume on restart.
+- **Add a custom map at runtime**: drop `.bsp` (and any `.wad`/`.res`/`.wav`/`.tga` dependencies) into `./config/` matching the `cstrike/` layout — `cs16-server` serves them immediately over built-in FastDL and syncs them into `cstrike/` on restart.
 - **Add a third-party AMX Mod X plugin**: drop `my_plugin.amxx` into
   `config/addons/amxmodx/plugins/my_plugin.amxx`, add `my_plugin.amxx` to
   `config/addons/amxmodx/configs/plugins.ini`, and restart.

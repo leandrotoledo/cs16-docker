@@ -35,8 +35,8 @@ RUN dpkg --add-architecture i386 && \
 # Run HLDS as a dedicated non-root user.
 RUN groupadd -r steam && \
     useradd -r -g steam -m -d /opt/steam -s /bin/bash steam && \
-    mkdir -p /config /fastdl /data /opt/steam/hlds /opt/steam/fastdl && \
-    chown -R steam:steam /config /fastdl /data /opt/steam
+    mkdir -p /config /data /opt/steam/hlds /opt/steam/fastdl && \
+    chown -R steam:steam /config /data /opt/steam
 
 USER steam
 WORKDIR /opt/steam
@@ -112,7 +112,7 @@ COPY --from=server /cs16-server /usr/local/bin/cs16-server
 # Persistent server state (last dialog settings without RCON password, ban list).
 VOLUME /data
 
-EXPOSE 27015/udp 27015/tcp 26900/udp 8027/tcp
+EXPOSE 27015/udp 27015/tcp 26900/udp 8080/tcp 8027/tcp
 
 # Poll the running server with a real A2S_INFO UDP query (passes when stopped via UI).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
