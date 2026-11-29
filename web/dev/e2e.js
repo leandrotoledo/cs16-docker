@@ -14,7 +14,7 @@ function join(name) {
   // A separate container on the compose network = "another PC on the LAN".
   const cname = 'e2e-player-' + Date.now() + '-' + (++joinN);
   const p = spawn('docker', ['run', '--name', cname, '--network', 'cs16-docker_default', 'cs16-fakehlds:dev',
-    'join', '-server', 'cs16-server:27016', '-name', name]);
+    'join', '-server', 'cs16-server:27015', '-name', name]);
   p.cname = cname;
   p.out = '';
   p.stdout.on('data', (d) => { p.out += d; });
@@ -43,13 +43,21 @@ async function okBox(page) { await page.click('.overlay button.default'); }
   await page.screenshot({ path: SHOTS + '00-login.png' });
   await page.fill('#l-pass', process.env.WEB_PASSWORD || 'lanparty2004');
   await page.click('#login-form button');
-  await page.waitForSelector('#start:not([hidden])');
-  await sleep(300);
+  // The server autostarts with the container: stop it to get the dialog.
+  await page.waitForSelector('#running:not([hidden]), #start:not([hidden])');
+  if (await page.isVisible('#running')) {
+    await waitFor(async () => (await page.textContent('#main-status')).includes('running'), 'autostarted server ready', 30000);
+    log('autostarted with the container:', await page.textContent('#main-status'));
+    await page.click('#running button[aria-label=Close]');
+    await okBox(page);
+  }
+  await page.waitForSelector('#start:not([hidden])', { timeout: 20000 });
+  await sleep(11000);
+  log('stopped from the page; container health:', execSync("docker inspect -f '{{.State.Health.Status}}' cs16-server").toString().trim());
 
   // Launch dialog
   await page.fill('#f-name', 'LAN Party 2004');
   await page.selectOption('#f-max', '16');
-  await page.fill('#f-port', '27016');
   await page.fill('#f-rcon', 's3cretRcon');
   await page.focus('#f-name');
   await page.screenshot({ path: SHOTS + '01-start-dialog.png' });
@@ -58,10 +66,11 @@ async function okBox(page) { await page.click('.overlay button.default'); }
   await page.waitForSelector('#running:not([hidden])', { timeout: 20000 });
   await waitFor(async () => (await page.textContent('#main-status')).includes('running'), 'server ready', 30000);
   log('server running; main status =', await page.textContent('#main-status'));
-  const env = execSync("docker inspect cs16-server --format '{{range .Config.Env}}{{println .}}{{end}}'").toString();
-  log('container env:', env.split('\n').filter((l) => /^(SERVER_NAME|START_MAP|MAX_PLAYERS|PORT|SV_LAN|EXTRA_ARGS)=/.test(l)).join(' | '));
-  log('container ports:', execSync('docker port cs16-server').toString().trim().replace(/\n/g, ' | '));
-  log('compose service label / mounts kept:', execSync("docker inspect cs16-server --format '{{index .Config.Labels \"com.docker.compose.service\"}} mounts={{len .Mounts}}'").toString().trim());
+  log('processes:', execSync('docker top cs16-server -o pid,ppid,pgid,args').toString().trim().split('\n')
+    .filter((l) => /tini|cs16-web|fakehlds/.test(l)).map((l) => l.replace(/\s+/g, ' ').slice(0, 100)).join(' | '));
+  log('autoexec.cfg:', execSync('docker exec cs16-server cat cstrike/autoexec.cfg').toString().split('\n')
+    .filter((l) => /^(hostname|sv_lan)/.test(l)).join(' | '));
+  log('docker socket inside container?', execSync('docker exec cs16-server sh -c "test -S /var/run/docker.sock && echo yes || echo no"').toString().trim());
   await page.screenshot({ path: SHOTS + '02-main.png' });
 
   // Join and see our own connect in the Console tab
@@ -143,7 +152,7 @@ async function okBox(page) { await page.click('.overlay button.default'); }
   await page.click('button[data-action=stop]');
   await okBox(page);
   await page.waitForSelector('#start:not([hidden])', { timeout: 30000 });
-  log('stopped; container state:', execSync("docker inspect -f '{{.State.Status}}' cs16-server").toString().trim());
+  log('stopped from the page; container state:', execSync("docker inspect -f '{{.State.Status}}' cs16-server").toString().trim());
   await page.screenshot({ path: SHOTS + '11-stopped.png' });
   await page.fill('#f-rcon', 'anotherPw');
   await page.click('#start-btn');
@@ -152,6 +161,20 @@ async function okBox(page) { await page.click('.overlay button.default'); }
   log('listip.cfg pre-seeded into the new container:', execSync('docker exec cs16-server cat /opt/steam/hlds/cstrike/listip.cfg').toString().trim());
   const p4 = join('Leandro');
   log('rejoin after server restart: exit', await p4.done, '->', p4.out.trim());
+
+  // Restart the whole container: settings, running state and ban survive.
+  const t0 = Date.now();
+  execSync('docker restart -t 15 cs16-server');
+  log('docker restart took', ((Date.now() - t0) / 1000).toFixed(1) + 's');
+  for (let i = 0; ; i++) { try { await page.goto(URL); break; } catch (e) { if (i > 50) throw e; await sleep(300); } }
+  await page.waitForSelector('#login:not([hidden])');
+  await page.fill('#l-pass', process.env.WEB_PASSWORD || 'lanparty2004');
+  await page.click('#login-form button');
+  await page.waitForSelector('#running:not([hidden])', { timeout: 20000 });
+  await waitFor(async () => (await page.textContent('#main-status')).includes('running'), 'ready after container restart', 30000);
+  log('after container restart: name =', await page.inputValue('#m-name'), '| bans =', (await page.$$('#bans tbody tr')).length);
+  const p4b = join('Leandro');
+  log('rejoin after container restart: exit', await p4b.done, '->', p4b.out.trim());
 
   // Remove ban -> can join again
   await clickTab(page, 'bans');

@@ -1,8 +1,8 @@
 package main
 
 // All persistent state is one small JSON file: the last launch settings
-// (without the RCON password), the ban list, the cached map list and the
-// container template. No database.
+// (without the RCON password), whether the server should be running, and
+// the ban list. No database.
 
 import (
 	"encoding/json"
@@ -30,10 +30,9 @@ type Ban struct {
 }
 
 type persisted struct {
-	Settings Settings       `json:"settings"`
-	Bans     []Ban          `json:"bans"`
-	Maps     []string       `json:"maps"`
-	Template map[string]any `json:"template,omitempty"`
+	Settings Settings `json:"settings"`
+	Running  bool     `json:"running"` // start HLDS when the container starts
+	Bans     []Ban    `json:"bans"`
 }
 
 type Store struct {
@@ -42,12 +41,14 @@ type Store struct {
 	d    persisted
 }
 
-func OpenStore(dir string) (*Store, error) {
+// OpenStore loads state.json, or starts from defaults (normally taken from
+// the container's environment) with the server set to run.
+func OpenStore(dir string, defaults Settings) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	s := &Store{path: filepath.Join(dir, "state.json")}
-	s.d.Settings = Settings{Name: "Counter-Strike 1.6 Server", Map: "de_dust2", Network: "lan", MaxPlayers: 12, Port: 27015, Secure: true}
+	s.d.Settings, s.d.Running = defaults, true
 	b, err := os.ReadFile(s.path)
 	if err == nil {
 		if err := json.Unmarshal(b, &s.d); err != nil {
@@ -83,6 +84,5 @@ func (s *Store) Get() persisted {
 	defer s.mu.Unlock()
 	d := s.d
 	d.Bans = append([]Ban(nil), s.d.Bans...)
-	d.Maps = append([]string(nil), s.d.Maps...)
 	return d
 }

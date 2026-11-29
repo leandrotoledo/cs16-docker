@@ -1,28 +1,38 @@
 package main
 
+// The controller runs inside the cs16-docker container and supervises HLDS
+// as a child process (start-hlds.sh -> hlds_run -> hlds_linux). No Docker
+// socket: starting and stopping the game server is starting and stopping a
+// process, so the page has no more power than the container it lives in.
+
 import (
 	"errors"
 	"fmt"
 	"log"
 	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
-const cstrikeDir = "/opt/steam/hlds/cstrike"
-
 type Config struct {
-	Container string
-	Image     string
-	LogPort   int
+	GameDir       string   // /opt/steam/hlds/cstrike
+	StartScript   string   // /opt/steam/hlds/start-hlds.sh
+	ExtraCLI      []string // container arguments, passed through to hlds_run
+	Port          int      // PORT: fixed by the container's port mapping
+	LogPort       int      // loopback UDP port for the log feed
+	StoppedMarker string   // tells healthcheck.sh the stop was intentional
 }
 
 type Event struct {
-	Type string `json:"type"` // console | state | message
+	Type string `json:"type"` // backlog | console | state | message
 	Data any    `json:"data"`
 }
 
@@ -32,35 +42,33 @@ type Message struct {
 }
 
 type Controller struct {
-	cfg    Config
-	docker *Docker
-	rcon   *RCON
-	feed   *LogFeed
-	store  *Store
+	cfg   Config
+	rcon  *RCON
+	feed  *LogFeed
+	store *Store
 
-	mu         sync.Mutex
-	phase      string // stopped | starting | running | stopping
-	busy       bool   // a start/stop request is in flight
-	ready      bool   // rcon reachable and remote logging configured
-	startedAt  string // container State.StartedAt we configured for
-	serverIP   string
-	gateway    string
-	hostname   string
-	curMap     string
-	maxPlayers int
-	players    map[int]*Player
-	stats      []Stats
-	lastErr    string
-	authFailed bool
-	console    []string
-	subs       map[chan Event]struct{}
-	lastStatus time.Time
-	lastStats  time.Time
-	lastAssert time.Time
+	mu          sync.Mutex
+	phase       string // stopped | starting | running | stopping
+	ready       bool   // rcon reachable and remote logging configured
+	cmd         *exec.Cmd
+	intentional bool // the current process is being stopped on purpose
+	startedAt   time.Time
+	hostname    string
+	curMap      string
+	maxPlayers  int
+	players     map[int]*Player
+	stats       []Stats
+	lastErr     string
+	authFailed  bool
+	console     []string
+	subs        map[chan Event]struct{}
+	lastStatus  time.Time
+	lastStats   time.Time
+	lastAssert  time.Time
 }
 
-func NewController(cfg Config, d *Docker, store *Store) *Controller {
-	c := &Controller{cfg: cfg, docker: d, rcon: &RCON{}, store: store,
+func NewController(cfg Config, store *Store) *Controller {
+	c := &Controller{cfg: cfg, rcon: &RCON{}, store: store,
 		phase: "stopped", players: map[int]*Player{}, subs: map[chan Event]struct{}{}}
 	c.feed = NewLogFeed(c.onLogLine)
 	return c
@@ -134,8 +142,13 @@ func (c *Controller) viewLocked() StateView {
 	p := c.store.Get()
 	v := StateView{Phase: c.phase, Ready: c.ready, Error: c.lastErr, Settings: p.Settings,
 		Hostname: c.hostname, Map: c.curMap, MaxPlayers: c.maxPlayers, Bans: p.Bans,
-		Maps: p.Maps, Stats: append([]Stats(nil), c.stats...), StartedAt: c.startedAt}
+		Maps: c.listMaps(), Stats: append([]Stats{}, c.stats...)}
 	v.Settings.RCONPassword = ""
+	v.Settings.Port = c.cfg.Port
+	if !c.startedAt.IsZero() {
+		v.StartedAt = c.startedAt.UTC().Format(time.RFC3339)
+	}
+	v.Players = []Player{}
 	for _, pl := range c.players {
 		v.Players = append(v.Players, *pl)
 	}
@@ -143,16 +156,241 @@ func (c *Controller) viewLocked() StateView {
 	if v.Bans == nil {
 		v.Bans = []Ban{}
 	}
-	if v.Players == nil {
-		v.Players = []Player{}
-	}
-	if v.Stats == nil {
-		v.Stats = []Stats{}
-	}
-	if v.Maps == nil {
-		v.Maps = []string{}
-	}
 	return v
+}
+
+// listMaps reads cstrike/maps/*.bsp straight from disk, so the dialog has
+// the real list (including maps added under ./config) even while stopped.
+func (c *Controller) listMaps() []string {
+	files, _ := filepath.Glob(filepath.Join(c.cfg.GameDir, "maps", "*.bsp"))
+	maps := []string{}
+	for _, f := range files {
+		maps = append(maps, strings.TrimSuffix(filepath.Base(f), ".bsp"))
+	}
+	sort.Strings(maps)
+	return maps
+}
+
+// ---- process lifecycle ---------------------------------------------------------
+
+var reEnvSafe = regexp.MustCompile(`^[^"\r\n\x00]{1,63}$`)
+
+func (s *Settings) validate() error {
+	s.Name = strings.TrimSpace(s.Name)
+	switch {
+	case !reEnvSafe.MatchString(s.Name):
+		return errors.New("Server Name must be 1-63 characters and may not contain quotes.")
+	case !reMapName.MatchString(s.Map):
+		return errors.New("Choose a map.")
+	case s.Network != "lan" && s.Network != "internet":
+		return errors.New("Network must be LAN or Internet.")
+	case s.MaxPlayers < 2 || s.MaxPlayers > 32:
+		return errors.New("Max. players must be between 2 and 32.")
+	case s.RCONPassword != "" && !ValidRCONPassword(s.RCONPassword):
+		return errors.New("RCON Password may not contain spaces, quotes, backslashes or semicolons.")
+	}
+	return nil
+}
+
+// Start launches HLDS with the dialog's settings.
+func (c *Controller) Start(s Settings) error {
+	if err := s.validate(); err != nil {
+		return err
+	}
+	if maps := c.listMaps(); len(maps) > 0 && !contains(maps, s.Map) {
+		return fmt.Errorf("Map %q is not installed on the server.", s.Map)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.phase != "stopped" {
+		return errors.New("The server is already running.")
+	}
+	password := s.RCONPassword
+	if password == "" {
+		// Keep the operator's RCON_PASSWORD (for in-game rcon) unless it is
+		// unset or the insecure default; HLDS refuses rcon with an empty one.
+		if env := os.Getenv("RCON_PASSWORD"); env != "" && env != "changeme" && ValidRCONPassword(env) {
+			password = env
+		} else {
+			password = randomHex(12)
+		}
+	}
+	// Bans go in before the first packet: server.cfg execs these files.
+	for name, body := range banFiles(c.store.Get().Bans) {
+		if err := os.WriteFile(filepath.Join(c.cfg.GameDir, name), []byte(body), 0o644); err != nil {
+			return fmt.Errorf("writing %s: %v", name, err)
+		}
+	}
+
+	cmd := exec.Command(c.cfg.StartScript, c.cfg.ExtraCLI...)
+	cmd.Dir = filepath.Dir(c.cfg.StartScript)
+	cmd.Env = launchEnv(os.Environ(), s, password)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr // `docker logs` keeps the real console
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("starting HLDS: %v", err)
+	}
+	os.Remove(c.cfg.StoppedMarker)
+
+	c.cmd, c.intentional = cmd, false
+	c.resetLocked()
+	c.phase, c.startedAt, c.lastErr = "starting", time.Now(), ""
+	c.rcon.Configure(net.JoinHostPort("127.0.0.1", strconv.Itoa(c.cfg.Port)), password)
+	c.console = nil // a fresh console per server run, as in the original
+	c.publishLocked(Event{"backlog", []string{}})
+	c.consoleLocked(fmt.Sprintf("cs16-web: starting %q on %s (pid %d)", s.Name, s.Map, cmd.Process.Pid))
+	c.changedLocked()
+
+	stored := s
+	stored.RCONPassword, stored.Port = "", c.cfg.Port
+	c.store.Update(func(p *persisted) { p.Settings, p.Running = stored, true })
+	go c.wait(cmd)
+	return nil
+}
+
+func (c *Controller) wait(cmd *exec.Cmd) {
+	err := cmd.Wait()
+	code := cmd.ProcessState.ExitCode()
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // reap anything left in the group
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cmd != cmd {
+		return
+	}
+	if !c.intentional {
+		c.lastErr = fmt.Sprintf("The server process exited (exit code %d). See `docker logs` for its output.", code)
+		if err != nil && code < 0 {
+			c.lastErr = "The server process died: " + err.Error()
+		}
+		c.messageLocked("Server stopped", c.lastErr)
+	}
+	c.cmd = nil
+	c.resetLocked()
+	c.consoleLocked("cs16-web: server process exited")
+	c.changedLocked()
+}
+
+func (c *Controller) resetLocked() {
+	c.phase, c.ready, c.authFailed = "stopped", false, false
+	c.startedAt, c.hostname, c.curMap = time.Time{}, "", ""
+	c.players = map[int]*Player{}
+	c.stats = nil
+}
+
+// Stop shuts HLDS down: SIGTERM to its process group, SIGKILL after 10s.
+func (c *Controller) Stop() error {
+	if err := c.stop(true); err != nil {
+		return err
+	}
+	c.store.Update(func(p *persisted) { p.Running = false })
+	os.WriteFile(c.cfg.StoppedMarker, nil, 0o644)
+	return nil
+}
+
+// Shutdown stops HLDS because the container is stopping; the "running"
+// preference is kept so the server comes back with the container.
+func (c *Controller) Shutdown() {
+	if c.stop(false) == nil {
+		for i := 0; i < 120; i++ {
+			c.mu.Lock()
+			done := c.cmd == nil
+			c.mu.Unlock()
+			if done {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+}
+
+func (c *Controller) stop(announce bool) error {
+	c.mu.Lock()
+	cmd := c.cmd
+	if cmd == nil || c.phase == "stopping" {
+		c.mu.Unlock()
+		return errors.New("The server is not running.")
+	}
+	c.intentional, c.phase, c.ready = true, "stopping", false
+	if announce {
+		c.consoleLocked("cs16-web: stopping server")
+	}
+	c.changedLocked()
+	c.mu.Unlock()
+
+	pgid := cmd.Process.Pid
+	syscall.Kill(-pgid, syscall.SIGTERM)
+	go func() {
+		time.Sleep(10 * time.Second)
+		c.mu.Lock()
+		still := c.cmd == cmd
+		c.mu.Unlock()
+		if still {
+			syscall.Kill(-pgid, syscall.SIGKILL)
+		}
+	}()
+	return nil
+}
+
+// launchEnv overrides the variables start-hlds.sh reads with the dialog's
+// settings. PORT is left alone: it must match the container's port mapping.
+func launchEnv(base []string, s Settings, password string) []string {
+	lan := "1"
+	if s.Network == "internet" {
+		lan = "0"
+	}
+	var extra []string
+	for _, kv := range base {
+		if v, ok := strings.CutPrefix(kv, "EXTRA_ARGS="); ok {
+			for _, f := range strings.Fields(v) {
+				if f != "-insecure" && f != "-secure" {
+					extra = append(extra, f)
+				}
+			}
+		}
+	}
+	if !s.Secure {
+		extra = append(extra, "-insecure")
+	}
+	set := map[string]string{
+		"SERVER_NAME": s.Name, "START_MAP": s.Map, "MAX_PLAYERS": strconv.Itoa(s.MaxPlayers),
+		"SV_LAN": lan, "RCON_PASSWORD": password, "EXTRA_ARGS": strings.Join(extra, " "),
+	}
+	var env []string
+	for _, kv := range base {
+		k, _, _ := strings.Cut(kv, "=")
+		if _, over := set[k]; over || k == "RCON_PASSWORD_FILE" || strings.HasPrefix(k, "CS16WEB_") || strings.HasPrefix(k, "WEB_PASSWORD") {
+			continue // the game server never sees the web login password
+		}
+		env = append(env, kv)
+	}
+	keys := make([]string, 0, len(set))
+	for k := range set {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		env = append(env, k+"="+set[k])
+	}
+	return env
+}
+
+func banFiles(bans []Ban) map[string]string {
+	var ids, ips strings.Builder
+	for _, b := range bans {
+		if b.Kind == "ip" {
+			ips.WriteString(banCommand(b) + "\n")
+		} else {
+			ids.WriteString(banCommand(b) + "\n")
+		}
+	}
+	return map[string]string{"banned.cfg": ids.String(), "listip.cfg": ips.String()}
+}
+
+func banCommand(b Ban) string {
+	if b.Kind == "ip" {
+		return "addip 0 " + b.Value
+	}
+	return "banid 0 " + b.Value
 }
 
 // ---- monitor loop --------------------------------------------------------------
@@ -166,79 +404,26 @@ func (c *Controller) Run() {
 
 func (c *Controller) tick() {
 	c.mu.Lock()
-	busy := c.busy
+	phase, ready, authFailed := c.phase, c.ready, c.authFailed
 	c.mu.Unlock()
-	if busy {
+	switch {
+	case phase != "starting" && phase != "running", authFailed:
 		return
-	}
-	info, err := c.docker.Inspect(c.cfg.Container)
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		c.mu.Lock()
-		if c.lastErr != err.Error() {
-			c.lastErr = err.Error()
-			c.changedLocked()
-		}
-		c.mu.Unlock()
-		return
-	}
-	if info == nil || !info.State.Running {
-		c.mu.Lock()
-		if c.phase != "stopped" {
-			if info != nil && c.phase != "stopping" {
-				c.lastErr = fmt.Sprintf("The server process exited (exit code %d). Check `docker logs %s`.", info.State.ExitCode, c.cfg.Container)
-				c.messageLocked("Server stopped", c.lastErr)
-			}
-			c.resetLocked()
-			c.changedLocked()
-		}
-		c.mu.Unlock()
-		return
-	}
-
-	c.mu.Lock()
-	if info.State.StartedAt != c.startedAt {
-		// New container or restarted by Docker's restart policy: reconfigure.
-		c.resetLocked()
-		c.startedAt = info.State.StartedAt
-		c.phase = "starting"
-		c.serverIP, c.gateway = info.Addr()
-		port := info.Env("PORT")
-		if port == "" {
-			port = "27015"
-		}
-		c.rcon.Configure(net.JoinHostPort(c.serverIP, port), info.Env("RCON_PASSWORD"))
-		c.changedLocked()
-	}
-	ready, authFailed := c.ready, c.authFailed
-	c.mu.Unlock()
-
-	if authFailed {
-		return
-	}
-	if !ready {
+	case !ready:
 		c.setup()
-		return
+	default:
+		c.poll()
 	}
-	c.poll()
 }
 
-func (c *Controller) resetLocked() {
-	c.phase, c.ready, c.authFailed = "stopped", false, false
-	c.startedAt, c.hostname, c.curMap = "", "", ""
-	c.players = map[int]*Player{}
-	c.stats = nil
-	c.rcon.Close()
-	c.feed.Expect("", "") // keep the socket, accept nothing until reconfigured
-}
-
-// setup runs once per container start, as soon as RCON answers.
+// setup runs once per server start, as soon as RCON answers.
 func (c *Controller) setup() {
 	out, err := c.rcon.Exec("status", 1500*time.Millisecond)
 	if err != nil {
 		if errors.Is(err, ErrBadPassword) {
 			c.mu.Lock()
 			c.authFailed = true
-			c.lastErr = "The server rejected the RCON password. Stop the server and start it again from this page so the password is known."
+			c.lastErr = "The server rejected the RCON password (is rcon_password set in ./config/server.cfg?). Remove it there so the password from the dialog applies."
 			c.messageLocked("RCON", c.lastErr)
 			c.changedLocked()
 			c.mu.Unlock()
@@ -246,62 +431,37 @@ func (c *Controller) setup() {
 		return // still booting
 	}
 
-	c.mu.Lock()
-	ip, gw := c.serverIP, c.gateway
-	c.mu.Unlock()
-
 	secret := strconv.FormatUint(uint64(1+randUint32()%2000000000), 10)
-	logAddr := net.JoinHostPort(gw, strconv.Itoa(c.cfg.LogPort))
+	c.feed.Expect("127.0.0.1", secret)
+	// sv_rcon_condebug 0 stops ReHLDS logging our rcon packets (password
+	// included) into its log files and back into our own feed.
 	var notes []string
-	if err := c.feed.Listen(logAddr); err != nil {
-		notes = append(notes, "cs16-web: cannot listen for logs on "+logAddr+": "+err.Error())
-	} else {
-		c.feed.Expect(ip, secret)
-		// sv_rcon_condebug 0 stops ReHLDS logging our rcon packets (password
-		// included) into its log files and back into our own feed.
-		for _, cmd := range []string{"sv_rcon_condebug 0", "sv_logsecret " + secret, "log on",
-			fmt.Sprintf("logaddress_add %s %d", gw, c.cfg.LogPort)} {
-			if _, err := c.rcon.Exec(cmd, 2*time.Second); err != nil {
-				notes = append(notes, "cs16-web: "+cmd+": "+err.Error())
-			}
+	for _, cmd := range []string{"sv_rcon_condebug 0", "sv_logsecret " + secret, "log on",
+		fmt.Sprintf("logaddress_add 127.0.0.1 %d", c.cfg.LogPort)} {
+		if _, err := c.rcon.Exec(cmd, 2*time.Second); err != nil {
+			notes = append(notes, "cs16-web: "+cmd+": "+err.Error())
 		}
-		notes = append(notes, "cs16-web: remote logging to "+logAddr+" enabled")
 	}
+	notes = append(notes, fmt.Sprintf("cs16-web: remote logging to 127.0.0.1:%d enabled", c.cfg.LogPort))
 	c.applyBans()
-
-	maps := []string{}
-	if mo, err := c.rcon.Exec("maps *", 3*time.Second); err == nil {
-		maps = ParseMaps(mo)
-		sort.Strings(maps)
-		if len(maps) > 0 {
-			c.store.Update(func(p *persisted) { p.Maps = maps })
-		}
-	}
 
 	st := ParseStatus(out)
 	c.mu.Lock()
-	c.ready, c.phase, c.lastErr = true, "running", ""
+	if c.phase == "starting" {
+		c.ready, c.phase, c.lastErr = true, "running", ""
+	}
 	c.applyStatusLocked(st)
 	c.lastAssert = time.Now()
 	c.consoleLocked(notes...)
 	c.changedLocked()
 	c.mu.Unlock()
-	log.Printf("connected to %s (%s), %d maps", ip, st.Map, len(maps))
+	log.Printf("HLDS is up on %s", st.Map)
 }
 
 func (c *Controller) applyBans() {
 	for _, b := range c.store.Get().Bans {
 		c.rcon.Exec(banCommand(b), 2*time.Second)
 	}
-	c.rcon.Exec("writeip", 2*time.Second)
-	c.rcon.Exec("writeid", 2*time.Second)
-}
-
-func banCommand(b Ban) string {
-	if b.Kind == "ip" {
-		return "addip 0 " + b.Value
-	}
-	return "banid 0 " + b.Value
 }
 
 // poll refreshes ping/frags and statistics while someone is watching, and
@@ -313,11 +473,10 @@ func (c *Controller) poll() {
 	doStatus := watching && now.Sub(c.lastStatus) >= 10*time.Second
 	doStats := watching && now.Sub(c.lastStats) >= 5*time.Second
 	doAssert := now.Sub(c.lastAssert) >= time.Minute
-	gw := c.gateway
 	c.mu.Unlock()
 
 	if doAssert {
-		c.rcon.Exec(fmt.Sprintf("logaddress_add %s %d", gw, c.cfg.LogPort), 2*time.Second)
+		c.rcon.Exec(fmt.Sprintf("logaddress_add 127.0.0.1 %d", c.cfg.LogPort), 2*time.Second)
 		c.mu.Lock()
 		c.lastAssert = now
 		c.mu.Unlock()
@@ -428,274 +587,6 @@ func (c *Controller) onLogLine(line string) {
 
 // ---- actions -------------------------------------------------------------------
 
-var reEnvSafe = regexp.MustCompile(`^[^"\r\n\x00]{1,63}$`)
-
-func (s *Settings) validate() error {
-	s.Name = strings.TrimSpace(s.Name)
-	switch {
-	case !reEnvSafe.MatchString(s.Name):
-		return errors.New("Server Name must be 1-63 characters and may not contain quotes.")
-	case !reMapName.MatchString(s.Map):
-		return errors.New("Choose a map.")
-	case s.Network != "lan" && s.Network != "internet":
-		return errors.New("Network must be LAN or Internet.")
-	case s.MaxPlayers < 2 || s.MaxPlayers > 32:
-		return errors.New("Max. players must be between 2 and 32.")
-	case s.Port < 1024 || s.Port > 65535:
-		return errors.New("UDP Port must be between 1024 and 65535.")
-	case s.RCONPassword != "" && !ValidRCONPassword(s.RCONPassword):
-		return errors.New("RCON Password may not contain spaces, quotes, backslashes or semicolons.")
-	}
-	return nil
-}
-
-func (c *Controller) Start(s Settings) error {
-	if err := s.validate(); err != nil {
-		return err
-	}
-	if maps := c.store.Get().Maps; len(maps) > 0 && !contains(maps, s.Map) {
-		return fmt.Errorf("Map %q is not installed on the server.", s.Map)
-	}
-	c.mu.Lock()
-	if c.busy || c.phase != "stopped" {
-		c.mu.Unlock()
-		return errors.New("The server is already running.")
-	}
-	c.busy, c.phase, c.lastErr = true, "starting", ""
-	c.console = nil // a fresh console per server run, as in the original
-	c.publishLocked(Event{"backlog", []string{}})
-	c.consoleLocked(fmt.Sprintf("cs16-web: starting %q on %s, port %d/udp", s.Name, s.Map, s.Port))
-	c.changedLocked()
-	c.mu.Unlock()
-
-	go func() {
-		err := c.startContainer(s)
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		c.busy = false
-		if err != nil {
-			c.phase, c.lastErr = "stopped", err.Error()
-			c.messageLocked("Start Server", err.Error())
-			c.consoleLocked("cs16-web: " + err.Error())
-		}
-		c.changedLocked()
-	}()
-	return nil
-}
-
-func (c *Controller) startContainer(s Settings) error {
-	if s.RCONPassword == "" {
-		// HLDS refuses all rcon with an empty password, and we need rcon.
-		s.RCONPassword = randomHex(12)
-	}
-	info, err := c.docker.Inspect(c.cfg.Container)
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		return err
-	}
-	var tmpl map[string]any
-	if info != nil {
-		if info.State.Running {
-			return errors.New("The server container is already running.")
-		}
-		tmpl = templateFromContainer(info)
-	} else if t := c.store.Get().Template; t != nil {
-		tmpl = t
-	} else {
-		tmpl = map[string]any{"Image": c.cfg.Image, "Tty": true, "OpenStdin": true,
-			"HostConfig": map[string]any{"RestartPolicy": map[string]any{"Name": "no"}}}
-	}
-	body := applySettings(deepCopy(tmpl), s)
-	if info != nil {
-		if err := c.docker.Remove(info.ID); err != nil {
-			return err
-		}
-	}
-	id, err := c.docker.Create(c.cfg.Container, body)
-	if err != nil {
-		return err
-	}
-	// Bans go in before the first packet: server.cfg execs these files.
-	if err := c.docker.PutFiles(id, cstrikeDir, banFiles(c.store.Get().Bans)); err != nil {
-		log.Printf("warning: could not pre-seed ban files: %v", err)
-	}
-	if err := c.docker.Start(id); err != nil {
-		return err
-	}
-	stored := s
-	stored.RCONPassword = ""
-	return c.store.Update(func(p *persisted) { p.Settings, p.Template = stored, tmpl })
-}
-
-func banFiles(bans []Ban) map[string]string {
-	var ids, ips strings.Builder
-	for _, b := range bans {
-		if b.Kind == "ip" {
-			ips.WriteString(banCommand(b) + "\n")
-		} else {
-			ids.WriteString(banCommand(b) + "\n")
-		}
-	}
-	return map[string]string{"banned.cfg": ids.String(), "listip.cfg": ips.String()}
-}
-
-// templateFromContainer turns an inspected container (normally the one
-// `docker compose up` created) into a create request, so volumes, networks,
-// labels and restart policy are kept exactly as compose defined them.
-func templateFromContainer(ci *ContainerInfo) map[string]any {
-	var cfg, hc map[string]any
-	_ = jsonInto(ci.Raw["Config"], &cfg)
-	_ = jsonInto(ci.Raw["HostConfig"], &hc)
-	delete(cfg, "Hostname")
-	delete(cfg, "Domainname")
-	// The template is persisted: never write the old RCON password to disk.
-	if env, ok := cfg["Env"].([]any); ok {
-		var kept []any
-		for _, kv := range env {
-			if !strings.HasPrefix(fmt.Sprint(kv), "RCON_PASSWORD=") {
-				kept = append(kept, kv)
-			}
-		}
-		cfg["Env"] = kept
-	}
-	body := cfg
-	body["HostConfig"] = hc
-	eps := map[string]any{}
-	short := ci.ID
-	if len(short) > 12 {
-		short = short[:12]
-	}
-	for name, n := range ci.NetworkSettings.Networks {
-		ep := map[string]any{}
-		var aliases []string
-		for _, a := range n.Aliases {
-			if a != short && a != ci.ID {
-				aliases = append(aliases, a)
-			}
-		}
-		if len(aliases) > 0 && name != "bridge" && name != "host" {
-			ep["Aliases"] = aliases
-		}
-		eps[name] = ep
-	}
-	if hc["NetworkMode"] != "host" && len(eps) > 0 {
-		body["NetworkingConfig"] = map[string]any{"EndpointsConfig": eps}
-	}
-	return body
-}
-
-func applySettings(body map[string]any, s Settings) map[string]any {
-	env := map[string]string{}
-	var order []string
-	if list, ok := body["Env"].([]any); ok {
-		for _, kv := range list {
-			k, v, _ := strings.Cut(fmt.Sprint(kv), "=")
-			if _, seen := env[k]; !seen {
-				order = append(order, k)
-			}
-			env[k] = v
-		}
-	}
-	set := func(k, v string) {
-		if _, seen := env[k]; !seen {
-			order = append(order, k)
-		}
-		env[k] = v
-	}
-	lan := "1"
-	if s.Network == "internet" {
-		lan = "0"
-	}
-	set("SERVER_NAME", s.Name)
-	set("START_MAP", s.Map)
-	set("MAX_PLAYERS", strconv.Itoa(s.MaxPlayers))
-	set("PORT", strconv.Itoa(s.Port))
-	set("SV_LAN", lan)
-	set("RCON_PASSWORD", s.RCONPassword)
-	delete(env, "RCON_PASSWORD_FILE") // would override the password we set
-	var extra []string
-	for _, f := range strings.Fields(env["EXTRA_ARGS"]) {
-		if f != "-insecure" && f != "-secure" {
-			extra = append(extra, f)
-		}
-	}
-	if !s.Secure {
-		extra = append(extra, "-insecure")
-	}
-	set("EXTRA_ARGS", strings.Join(extra, " "))
-	var list []any
-	for _, k := range order {
-		if v, ok := env[k]; ok {
-			list = append(list, k+"="+v)
-		}
-	}
-	body["Env"] = list
-
-	// Publish the chosen port; keep any other published ports (e.g. 26900)
-	// and keep the host IP the old game port was bound to.
-	hc, _ := body["HostConfig"].(map[string]any)
-	if hc == nil {
-		hc = map[string]any{}
-		body["HostConfig"] = hc
-	}
-	oldBind, _ := hc["PortBindings"].(map[string]any)
-	oldPort := ""
-	if exposed, ok := body["ExposedPorts"].(map[string]any); ok {
-		for k := range exposed {
-			if strings.HasSuffix(k, "/udp") && (oldPort == "" || k < oldPort) && k != "26900/udp" {
-				oldPort = strings.TrimSuffix(k, "/udp")
-			}
-		}
-	}
-	hostIP := ""
-	if b, ok := oldBind[oldPort+"/udp"].([]any); ok && len(b) > 0 {
-		if m, ok := b[0].(map[string]any); ok {
-			hostIP, _ = m["HostIp"].(string)
-		}
-	}
-	bind := map[string]any{}
-	exposed := map[string]any{}
-	for k, v := range oldBind {
-		if oldPort != "" && (k == oldPort+"/udp" || k == oldPort+"/tcp") {
-			continue
-		}
-		bind[k] = v
-		exposed[k] = map[string]any{}
-	}
-	p := strconv.Itoa(s.Port)
-	for _, proto := range []string{"udp", "tcp"} {
-		bind[p+"/"+proto] = []any{map[string]any{"HostIp": hostIP, "HostPort": p}}
-		exposed[p+"/"+proto] = map[string]any{}
-	}
-	hc["PortBindings"] = bind
-	body["ExposedPorts"] = exposed
-	return body
-}
-
-func (c *Controller) Stop() error {
-	c.mu.Lock()
-	if c.busy || c.phase == "stopped" {
-		c.mu.Unlock()
-		return errors.New("The server is not running.")
-	}
-	c.busy, c.phase = true, "stopping"
-	c.consoleLocked("cs16-web: stopping server")
-	c.changedLocked()
-	c.mu.Unlock()
-	go func() {
-		err := c.docker.Stop(c.cfg.Container, 10)
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		c.busy = false
-		c.resetLocked()
-		if err != nil && !errors.Is(err, ErrNotFound) {
-			c.lastErr = err.Error()
-			c.messageLocked("Stop Server", err.Error())
-		}
-		c.changedLocked()
-	}()
-	return nil
-}
-
 func (c *Controller) requireReady() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -735,7 +626,7 @@ func (c *Controller) ChangeMap(m string) error {
 	if !reMapName.MatchString(m) {
 		return errors.New("Invalid map name.")
 	}
-	if maps := c.store.Get().Maps; len(maps) > 0 && !contains(maps, m) {
+	if maps := c.listMaps(); len(maps) > 0 && !contains(maps, m) {
 		return fmt.Errorf("Map %q is not installed.", m)
 	}
 	_, err := c.Command("changelevel " + m)
@@ -805,14 +696,8 @@ func (c *Controller) AddBan(value, name string) (Ban, error) {
 }
 
 func (c *Controller) addBan(b Ban) error {
-	if b.Kind == "ip" {
-		c.mu.Lock()
-		gw := c.gateway
-		c.mu.Unlock()
-		if gw != "" && ipCovers(b.Value, gw) {
-			return fmt.Errorf("%s is the Docker host itself: everyone playing on this machine appears as %s, "+
-				"and so does this page's RCON connection. Banning it would lock cs16-web out of the server.", b.Value, gw)
-		}
+	if b.Kind == "ip" && ipCovers(b.Value, "127.0.0.1") {
+		return errors.New("That range includes 127.0.0.1, which is how this page talks to the server. Banning it would lock cs16-web out.")
 	}
 	if err := c.store.Update(func(p *persisted) {
 		for _, x := range p.Bans {
@@ -824,9 +709,9 @@ func (c *Controller) addBan(b Ban) error {
 	}); err != nil {
 		return err
 	}
+	c.writeBanFiles()
 	if c.requireReady() == nil {
 		c.Command(banCommand(b))
-		c.Command(map[string]string{"ip": "writeip", "id": "writeid"}[b.Kind])
 	}
 	c.mu.Lock()
 	c.changedLocked()
@@ -850,19 +735,28 @@ func (c *Controller) RemoveBan(value string) error {
 	if found == nil {
 		return errors.New("No such ban.")
 	}
+	c.writeBanFiles()
 	if c.requireReady() == nil {
 		if found.Kind == "ip" {
 			c.Command("removeip " + found.Value)
-			c.Command("writeip")
 		} else {
 			c.Command("removeid " + found.Value)
-			c.Command("writeid")
 		}
 	}
 	c.mu.Lock()
 	c.changedLocked()
 	c.mu.Unlock()
 	return nil
+}
+
+// writeBanFiles keeps banned.cfg/listip.cfg in step with the JSON list, so
+// a map change (server.cfg re-execs them) or a restart applies the same bans.
+func (c *Controller) writeBanFiles() {
+	for name, body := range banFiles(c.store.Get().Bans) {
+		if err := os.WriteFile(filepath.Join(c.cfg.GameDir, name), []byte(body), 0o644); err != nil {
+			log.Printf("warning: %v", err)
+		}
+	}
 }
 
 // Cvars shown on the Configure tab.
@@ -908,14 +802,6 @@ func (c *Controller) SetCvar(name, value string) error {
 
 // ---- helpers -------------------------------------------------------------------
 
-// ipCovers reports whether ban value v (an IPv4 address or CIDR) matches ip.
-func ipCovers(v, ip string) bool {
-	if _, n, err := net.ParseCIDR(v); err == nil {
-		return n.Contains(net.ParseIP(ip))
-	}
-	return v == ip
-}
-
 func contains(list []string, s string) bool {
 	for _, x := range list {
 		if x == s {
@@ -923,4 +809,12 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// ipCovers reports whether ban value v (an IPv4 address or CIDR) matches ip.
+func ipCovers(v, ip string) bool {
+	if _, n, err := net.ParseCIDR(v); err == nil {
+		return n.Contains(net.ParseIP(ip))
+	}
+	return v == ip
 }

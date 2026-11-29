@@ -14,6 +14,10 @@ services:
       - "${PORT:-27015}:${PORT:-27015}/tcp"
       # Optional Steam/VAC port (only needed if running sv_lan 0 on the internet)
       # - "26900:26900/udp"
+      # Optional web front end (active only when WEB_PASSWORD is set). Published
+      # on loopback by default; set WEB_BIND to this machine's LAN IP to reach
+      # it from other PCs. Public addresses are refused (see web/README.md).
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8027}:8027/tcp"
     environment:
       SERVER_NAME: "${SERVER_NAME:-CS 1.6 LAN Server}"
       MAX_PLAYERS: "${MAX_PLAYERS:-10}"
@@ -32,11 +36,18 @@ services:
       AMXX_ADMIN_IP: "${AMXX_ADMIN_IP:-}"
       AMXX_ADMIN_FLAGS: "${AMXX_ADMIN_FLAGS:-abcdefghijklmnopqrstuv}"
       EXTRA_ARGS: "${EXTRA_ARGS:-}"
+      # Web front end: empty WEB_PASSWORD = disabled, HLDS starts as before.
+      WEB_PASSWORD: "${WEB_PASSWORD:-}"
+      WEB_BIND: "${WEB_BIND:-127.0.0.1}"
+      WEB_ALLOWED_HOSTS: "${WEB_ALLOWED_HOSTS:-}"
+      WEB_ALLOW_WILDCARD: "${WEB_ALLOW_WILDCARD:-}"
     volumes:
       # Edit server.cfg, mapcycle.txt, per-map configs, or plugins.ini here without rebuilding.
       - ./config:/config:ro
       # Populated on startup with ONLY public client-downloadable custom assets (+ .bz2) for the fastdl sidecar.
       - fastdl_data:/fastdl
+      # Web front end state: last Start Server settings and the ban list.
+      - web_data:/data
 
   fastdl:
     image: nginx:1.27-alpine
@@ -55,39 +66,6 @@ services:
       timeout: 3s
       start_period: 5s
       retries: 3
-
-  # Optional LAN-only web front end (the 2003 HLDS dialog in a browser).
-  # Not started by plain `docker compose up`; enable it with:
-  #   docker compose --profile web up -d
-  # See web/README.md. It mounts the Docker socket (root-equivalent on this
-  # host), so it must never be reachable from the internet.
-  web:
-    profiles: ["web"]
-    build:
-      context: ./web
-    image: cs16-web:latest
-    container_name: cs16-web
-    restart: unless-stopped
-    # Host networking: lets cs16-web bind to a specific LAN address (and
-    # refuse public ones), reach the game server's RCON and receive its UDP
-    # log stream on the Docker bridge. Linux hosts only.
-    network_mode: host
-    read_only: true
-    cap_drop: ["ALL"]
-    security_opt: ["no-new-privileges:true"]
-    environment:
-      # Address the page listens on. Must be loopback or a private LAN IP;
-      # public addresses and 0.0.0.0 are refused. Example: 192.168.1.50:8027
-      CS16WEB_LISTEN: "${WEB_LISTEN:-127.0.0.1:8027}"
-      # Login password for the page (required, 8+ characters).
-      CS16WEB_PASSWORD: "${WEB_PASSWORD:-}"
-      CS16WEB_CONTAINER: cs16-server
-      CS16WEB_IMAGE: cs16-docker:latest
-      CS16WEB_LOG_PORT: "${WEB_LOG_PORT:-27099}"
-      CS16WEB_ALLOWED_HOSTS: "${WEB_ALLOWED_HOSTS:-}"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - web_data:/data
 
 volumes:
   fastdl_data:

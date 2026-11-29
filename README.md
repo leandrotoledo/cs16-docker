@@ -195,8 +195,7 @@ In-band GoldSrc file transfer (`sv_allowdownload 1`) is throttled by the engine'
 | `27015` | **UDP** | Primary CS 1.6 gameplay traffic, A2S server browser queries, and GoldSrc UDP RCON. |
 | `27015` | **TCP** | TCP HLDS/RCON compatibility. |
 | `8080` | **TCP** | Bundled `fastdl` nginx HTTP sidecar serving `/cstrike/` (configurable via `FASTDL_PORT`). |
-| `8027` | **TCP** | *(Optional)* cs16-web front end (`--profile web`), bound to `WEB_LISTEN` (LAN/loopback only). |
-| `27099` | **UDP** | *(Optional)* cs16-web log feed, bound to the Docker bridge address only (`WEB_LOG_PORT`). |
+| `8027` | **TCP** | *(Optional)* cs16-web front end, published on `WEB_BIND` (default `127.0.0.1`; LAN addresses only). |
 | `26900` | **UDP** | *(Optional)* Steam/VAC communication. Commented out in `docker-compose.yml` for LAN play (`SV_LAN=1`); uncomment if hosting on the internet (`SV_LAN=0`). |
 
 ---
@@ -257,21 +256,24 @@ Edit [`config/addons/amxmodx/configs/users.ini`](config/addons/amxmodx/configs/u
 | `AMXX_ADMIN_IP` | *(empty)* | Comma-separated LAN IP(s) granted AMX Mod X admin (`de` flags). |
 | `AMXX_ADMIN_FLAGS` | `abcdefghijklmnopqrstuv` | AMX Mod X access flags for env-configured admins. |
 | `EXTRA_ARGS` | *(empty)* | Extra `hlds_run` flags (e.g. `-pingboost 2`). |
+| `WEB_PASSWORD` | *(empty)* | Enables the cs16-web front end (8+ characters). See [`web/README.md`](web/README.md). |
+| `WEB_BIND` | `127.0.0.1` | Host address the front end is published on (loopback or a LAN IP). |
 
 ---
 
-## Optional Web Front End (`web/`)
+## Optional Web Front End (cs16-web)
 
-[`web/`](web/) holds **cs16-web**, a small LAN-only page that recreates the 2003 HLDS dialog in a browser. You can start and stop the server from its *Start Dedicated Server* dialog, change map, watch the live console, send commands, kick players and manage bans. It's one ~10 MB `scratch` image with no database, and it's opt-in, so plain `docker compose up` is unchanged:
+The image also contains **cs16-web**, a small LAN-only page that recreates the 2003 HLDS dialog in a browser. From its *Start Dedicated Server* dialog you can start and stop the server, change map, watch the live console, send commands, kick players and manage bans. It's off by default. To turn it on, set a password (and optionally your LAN IP) in `.env`:
 
-```bash
-# in .env: WEB_PASSWORD=<8+ chars>, WEB_LISTEN=<this machine's LAN IP>:8027
-docker compose create cs16
-docker compose --profile web up -d web
+```env
+WEB_PASSWORD=pick-a-long-password
+WEB_BIND=192.168.1.50   # default 127.0.0.1 (this machine only)
 ```
 
+Then `docker compose up -d` and open `http://<WEB_BIND>:8027/`. It runs in the same container and supervises HLDS as a child process, with no Docker socket and no extra container. With `WEB_PASSWORD` empty, the server starts exactly as before.
+
 > [!WARNING]
-> cs16-web mounts the Docker socket and holds the RCON password, so it refuses to bind public addresses and must stay on your LAN. See [`web/README.md`](web/README.md) for the security model and the GoldSrc details (UDP RCON, `logaddress_add` event feed, and why `STEAM_ID_LAN` players are banned by IP).
+> The page holds the RCON password and can stop the server. It refuses public `WEB_BIND` addresses and must stay on your LAN. See [`web/README.md`](web/README.md) for the security model and the GoldSrc details (UDP RCON, the `logaddress_add` event feed, and why `STEAM_ID_LAN` players are banned by IP).
 
 ---
 

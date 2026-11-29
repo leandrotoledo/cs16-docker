@@ -4,8 +4,9 @@
 // formats copied from rehlds/engine (sv_main.cpp, sv_log.cpp, host_cmd.cpp):
 // the UDP rcon challenge/response, remote logging with sv_logsecret, and the
 // text of status / stats / maps / listid / listip / kick / banid / addip.
-// It reads the same environment variables as cs16-docker's entrypoint.sh and
-// executes cstrike/banned.cfg and listip.cfg at start, like server.cfg does.
+// It takes hlds_run's command line (-port, +maxplayers, +map) and executes
+// cstrike/autoexec.cfg and server.cfg (and the ban files server.cfg execs),
+// so it is configured exactly the way start-hlds.sh configures the engine.
 //
 // Real game clients cannot join it. Instead, `fakehlds join` speaks a tiny
 // made-up handshake ("connect <name>") so a test can play the part of a
@@ -60,6 +61,7 @@ type server struct {
 	maps       []string
 	started    time.Time
 	gamedir    string
+	port       string
 }
 
 func getenv(k, d string) string {
@@ -72,9 +74,9 @@ func getenv(k, d string) string {
 func serve() {
 	s := &server{
 		cvars: map[string]string{
-			"hostname": getenv("SERVER_NAME", "CS 1.6 LAN Server"), "sv_lan": getenv("SV_LAN", "1"),
-			"rcon_password": getenv("RCON_PASSWORD", "changeme"), "sv_password": getenv("SV_PASSWORD", ""),
-			"sv_logsecret": "0", "sv_rcon_condebug": "1", "log": "on", "maxplayers": getenv("MAX_PLAYERS", "10"),
+			// Engine defaults: the real values must come from autoexec.cfg.
+			"hostname": "Half-Life", "sv_lan": "0", "rcon_password": "", "sv_password": "",
+			"sv_logsecret": "0", "sv_rcon_condebug": "1", "log": "on", "maxplayers": "1",
 			"mp_timelimit": "20", "mp_maxrounds": "0", "mp_winlimit": "0", "mp_roundtime": "2.0",
 			"mp_freezetime": "3", "mp_buytime": "0.5", "mp_startmoney": "800", "mp_c4timer": "35",
 			"mp_friendlyfire": "0", "mp_autoteambalance": "1", "mp_limitteams": "1", "mp_footsteps": "1",
@@ -82,16 +84,24 @@ func serve() {
 			"sv_airaccelerate": "10", "sv_maxspeed": "320", "pausable": "0",
 		},
 		challenges: map[string]uint32{}, clients: map[int]*client{}, nextUID: 1,
-		mapName: getenv("START_MAP", "de_dust2"), started: time.Now(),
+		mapName: "", started: time.Now(),
 		gamedir: getenv("CSTRIKE_DIR", "/opt/steam/hlds/cstrike"),
 		maps: []string{"as_oilrig", "cs_italy", "cs_office", "de_aztec", "de_dust", "de_dust2", "de_inferno",
 			"de_nuke", "de_train", "fy_iceworld", "aim_map", "awp_map", "fy_snow", "de_rats", "surf_ski_2"},
 	}
-	if os.Getenv("RCON_PASSWORD_FILE") != "" {
-		b, _ := os.ReadFile(os.Getenv("RCON_PASSWORD_FILE"))
-		s.cvars["rcon_password"] = strings.TrimSpace(string(b))
-	}
+	// hlds_run command line: -port N +maxplayers N +map NAME ...
 	port := getenv("PORT", "27015")
+	for i := 1; i+1 < len(os.Args); i++ {
+		switch os.Args[i] {
+		case "-port":
+			port = os.Args[i+1]
+		case "+maxplayers":
+			s.cvars["maxplayers"] = os.Args[i+1]
+		case "+map":
+			s.mapName = os.Args[i+1]
+		}
+	}
+	s.port = port
 	ua, _ := net.ResolveUDPAddr("udp4", "0.0.0.0:"+port)
 	conn, err := net.ListenUDP("udp4", ua)
 	if err != nil {
@@ -99,20 +109,13 @@ func serve() {
 		os.Exit(1)
 	}
 	s.conn = conn
-	fmt.Printf("fakehlds (test double, ReHLDS wire formats) on udp %s, map %s, insecure=%v\n",
-		port, s.mapName, strings.Contains(getenv("EXTRA_ARGS", ""), "-insecure"))
-	// server.cfg: exec listip.cfg / exec banned.cfg
-	for _, f := range []string{"listip.cfg", "banned.cfg"} {
-		if b, err := os.ReadFile(filepath.Join(s.gamedir, f)); err == nil {
-			for _, line := range strings.Split(string(b), "\n") {
-				if strings.TrimSpace(line) != "" {
-					s.mu.Lock()
-					s.exec(strings.TrimSpace(line))
-					s.mu.Unlock()
-				}
-			}
-		}
-	}
+	fmt.Printf("fakehlds (test double, ReHLDS wire formats) on udp %s, map %s, args %v\n", port, s.mapName, os.Args[1:])
+	// Like the engine: autoexec.cfg, then server.cfg at map spawn (which in
+	// cs16-docker runs `exec listip.cfg` and `exec banned.cfg`).
+	s.mu.Lock()
+	s.execFile("autoexec.cfg")
+	s.execFile("server.cfg")
+	s.mu.Unlock()
 	s.mu.Lock()
 	s.logf("Log file started (file \"logs/L1128000.log\") (game \"cstrike\") (version \"48/1.1.2.7/Stdio/8684\")")
 	s.logf("Loading map \"%s\"", s.mapName)
@@ -210,7 +213,7 @@ func (s *server) rcon(line string, from *net.UDPAddr) {
 		valid = 1
 	} else if ch, err := strconv.ParseUint(args[1], 10, 32); err != nil || uint32(ch) != s.challenges[from.String()] {
 		valid = 2
-	} else if args[2] != s.cvars["rcon_password"] {
+	} else if s.cvars["rcon_password"] == "" || args[2] != s.cvars["rcon_password"] {
 		valid = 1
 	}
 	if s.cvars["sv_rcon_condebug"] != "0" {
@@ -248,6 +251,21 @@ func (s *server) rcon(line string, from *net.UDPAddr) {
 	}
 }
 
+func (s *server) execFile(name string) {
+	b, err := os.ReadFile(filepath.Join(s.gamedir, name))
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = line[:i]
+		}
+		if line = strings.TrimSpace(line); line != "" {
+			s.exec(line)
+		}
+	}
+}
+
 func (s *server) exec(cmdline string) string {
 	args := tokenize(cmdline)
 	if len(args) == 0 {
@@ -259,7 +277,7 @@ func (s *server) exec(cmdline string) string {
 	case "status":
 		p("hostname:  %s\n", s.cvars["hostname"])
 		p("version :  48/1.1.2.7/Stdio 8684 secure  (10)\n")
-		p("tcp/ip  :  0.0.0.0:%s\n", getenv("PORT", "27015"))
+		p("tcp/ip  :  0.0.0.0:%s\n", s.port)
 		p("map     :  %s at: 0 x, 0 y, 0 z\n", s.mapName)
 		p("players :  %d active (%s max)\n\n", len(s.clients), s.cvars["maxplayers"])
 		p("#      name userid uniqueid frag time ping loss adr\n")
@@ -421,6 +439,10 @@ func (s *server) exec(cmdline string) string {
 		}
 	case "writeid":
 		os.WriteFile(filepath.Join(s.gamedir, "banned.cfg"), []byte(joinCmd("banid 0 ", s.idBans)), 0o666)
+	case "exec":
+		if len(args) > 1 {
+			s.execFile(args[1])
+		}
 	case "say":
 		s.logf("Server say \"%s\"", strings.Join(args[1:], " "))
 	case "quit", "exit":
@@ -428,7 +450,7 @@ func (s *server) exec(cmdline string) string {
 	default:
 		name := strings.ToLower(args[0])
 		v, ok := s.cvars[name]
-		if !ok {
+		if !ok && len(args) == 1 {
 			p("Unknown command \"%s\"\n", args[0])
 			break
 		}

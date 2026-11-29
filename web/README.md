@@ -1,44 +1,47 @@
 # cs16-web
 
-A small web front end for the cs16-docker server, built to look like Valve's 2003 HLDS dialog: olive Steam chrome, Windows 9x bevels, Tahoma. It does six things: start/stop the server, change map, show the live console, send commands, kick players, manage bans.
+A small web front end for cs16-docker, built to look like Valve's 2003 HLDS dialog: olive Steam chrome, Windows 9x bevels, Tahoma. It does six things: start/stop the server, change map, show the live console, send commands, kick players, manage bans.
 
-- **One binary, one small image.** Go standard library only. HTML/CSS/JS are embedded. The image is `FROM scratch`, about 10 MB on disk (3 MB compressed).
-- **No database.** State is one JSON file (`/data/state.json`): last launch settings (never the RCON password), the ban list, the cached map list, and the container template.
-- **No agent, no daemon.** It talks to the Docker Engine API over the socket, and to HLDS over UDP.
+It ships **inside the cs16-docker image**. It's a single static Go binary (standard library only, HTML/CSS/JS embedded) at `/usr/local/bin/cs16-web`, and it stays off unless you set `WEB_PASSWORD`. When on, it supervises HLDS as a child process in the same container. There is no Docker socket, no second container, no agent and no database. State is one JSON file in the `web_data` volume.
 
 > [!WARNING]
-> **LAN only. Never expose this page to the internet.** It can start and stop a container through the Docker socket, which gives root on the host, and it holds the server's RCON password. By default it refuses to bind anything except loopback or a private LAN address (see [Security model](#security-model)).
+> **LAN only. Never expose this page to the internet.** It can start and stop the game server and holds its RCON password. By default it's published on `127.0.0.1` only, and it refuses to start if `WEB_BIND` is a public address (see [Security model](#security-model)).
 
 ## Quick start
 
-On the Docker host (Linux):
-
-```bash
-cp .env.example .env
-```
-
-In `.env`, set `WEB_PASSWORD` (8 or more characters) and `WEB_LISTEN` to this machine's LAN IP:
+In `.env`:
 
 ```env
 WEB_PASSWORD=pick-a-long-password
-WEB_LISTEN=192.168.1.50:8027
-```
-
-Create the game server container without starting it, then start the web front end:
-
-```bash
-docker compose create cs16
+WEB_BIND=192.168.1.50        # this machine's LAN IP; default 127.0.0.1 = this machine only
 ```
 
 ```bash
-docker compose --profile web up -d web
+docker compose up -d
 ```
 
-Open `http://192.168.1.50:8027/`, log in, and fill in **Start Dedicated Server**. Plain `docker compose up` (no profile) works exactly as before and never starts the web front end.
+Open `http://192.168.1.50:8027/` and log in. With `WEB_PASSWORD` empty (the default), the container behaves exactly as before: `entrypoint.sh` starts HLDS directly and cs16-web never runs.
+
+## How it runs in the container
+
+```text
+tini ─ entrypoint.sh (one-time setup: config sync, FastDL, AMXX admins)
+        ├─ WEB_PASSWORD empty → exec start-hlds.sh → hlds_run           (unchanged behaviour)
+        └─ WEB_PASSWORD set   → exec cs16-web
+                                 └─ start-hlds.sh → hlds_run → hlds_linux   (own process group)
+```
+
+- `scripts/start-hlds.sh` is the per-launch half of the old entrypoint: it writes `autoexec.cfg` (hostname, sv_lan, rcon_password, ...) and runs `hlds_run`. cs16-web calls it each time you press **Start Server**, with the dialog's values in `SERVER_NAME`, `START_MAP`, `MAX_PLAYERS`, `SV_LAN`, `RCON_PASSWORD` and `EXTRA_ARGS` (`-insecure` when Secure is unticked).
+- HLDS output still goes to the container's stdout, so `docker logs` shows the real console.
+- **Stop** sends SIGTERM to HLDS's process group, then SIGKILL after 10 s. The container itself keeps running, and the healthcheck reports healthy while the server is intentionally off.
+- **`docker stop` / restart**: cs16-web shuts HLDS down cleanly first. On the next container start it brings HLDS back with the last dialog settings, unless the server was stopped from the page. In that case it waits for **Start Server**.
+- On first boot the dialog is pre-filled from the usual `.env` variables. After that, the last values used in the dialog win.
+- **RCON password**: whatever you type in the dialog. If you leave it blank, the `RCON_PASSWORD` from `.env` is used, or a random one if that's unset or still `changeme`. HLDS refuses RCON with an empty password, and this page needs RCON.
+- **UDP Port** is shown but read-only. The container's port mapping fixes it, so change `PORT` in `.env` and recreate the container.
 
 ## The two screens
 
-**Start Dedicated Server**: Server Name, Map, Network, Max. players, UDP Port, RCON Password, Secure (Valve Anti-Cheat), Start Server. These are the original fields in the original order, except Game, which is fixed to Counter-Strike. They map onto the image's environment variables: `SERVER_NAME`, `START_MAP`, `SV_LAN` (LAN = 1, Internet = 0), `MAX_PLAYERS`, `PORT` (published for both UDP and TCP), `RCON_PASSWORD`, and `-insecure` in `EXTRA_ARGS` when Secure is unticked. If you leave RCON Password blank, a random one is generated, because HLDS refuses all RCON when the password is empty and this page needs RCON.
+**Start Dedicated Server**: Server Name, Map, Network, Max. players, UDP Port, RCON Password, Secure (Valve Anti-Cheat), Start Server. These are the original fields in the original order, minus Game, which is fixed to Counter-Strike. The map list is read from `cstrike/maps/*.bsp`, including maps you add under `./config`.
 
 **The running window** has tabs **Main · Configure · Statistics · Players · Bans · Console**:
 
@@ -46,26 +49,16 @@ Open `http://192.168.1.50:8027/`, log in, and fill in **Start Dedicated Server**
 | :-- | :-- | :-- |
 | Main | Name, map (with **Change Map**), network, players, address, uptime, **Stop Server** | `status`, `changelevel` |
 | Configure | A short list of common cvars; select one, edit, **Apply** | `<cvar>`, `<cvar> "value"` |
-| Statistics | CPU, in/out KB/s, FPS and player graph | `stats` every 5 s, while someone has the page open |
+| Statistics | CPU, in/out KB/s, FPS and player graph | `stats` every 5 s, only while the page is open |
 | Players | Name, Auth ID, ping, loss, frags, time, address; **Kick**, **Ban** | log feed (instant) + `status` every 10 s (ping/frags) |
 | Bans | SteamID and IP bans; **Add...**, **Remove** | the JSON file, applied with `banid`/`addip` |
 | Console | Live server log, plus a command line with **Send** | `logaddress_add` feed + RCON |
 
-Statistics stays in because it costs one `stats` call every 5 seconds, and only while the page is open.
+The close box stops the server (after a confirmation). The `_` box logs you out.
 
-The close box on the running window stops the server (after a confirmation). The `_` box logs you out.
+## GoldSrc specifics
 
-## Separate repo or `web/`? This uses `web/`.
-
-The request leaned toward a separate repo so the server image stays useful without the UI. That goal is met here without a second repo:
-
-- **The server image doesn't change.** `web/` is excluded from the server's build context (root `.dockerignore`), the `Dockerfile` and `entrypoint.sh` are untouched, and the compose service sits behind `profiles: ["web"]`, so `docker compose up` behaves exactly as before.
-- **The UI depends on this repo's details**: the `cs16-server` container name, the env-var contract (`RCON_PASSWORD`, `START_MAP`, `PORT`, `SV_LAN`, `EXTRA_ARGS`), `server.cfg` running `exec listip.cfg` and `exec banned.cfg`, and `log on`. Keeping both in one repo means a change to one ships with the matching change to the other.
-- **`web/` is self-contained**: its own `go.mod`, `Dockerfile` and README. If it ever earns its own repo, `git subtree split -P web` moves it out with its history.
-
-## How it works
-
-### GoldSrc RCON (UDP challenge/response, not Source RCON)
+### RCON is UDP challenge/response, not Source RCON
 
 Most RCON libraries implement Source's TCP protocol, which GoldSrc doesn't speak. [`rcon.go`](rcon.go) implements the GoldSrc handshake as found in `rehlds/engine/sv_main.cpp` (`SVC_ServiceChallenge`, `SV_Rcon`, `SV_FlushRedirect`):
 
@@ -76,9 +69,9 @@ Most RCON libraries implement Source's TCP protocol, which GoldSrc doesn't speak
 <- FF FF FF FF  l<output>\0\0          (one packet per ~1400 bytes of output)
 ```
 
-Replies carry no request ID, so commands are serialised over one connected UDP socket. A `Bad challenge` refreshes the challenge once. A `Bad rcon_password` stops all further RCON until the password changes, because ReHLDS `addip`-bans an address after repeated failures (`sv_rcon_maxfailures`), and background polling would trigger that ban.
+Replies carry no request ID, so commands are serialised. A `Bad challenge` refreshes the challenge once. A `Bad rcon_password` stops all further RCON, because ReHLDS `addip`-bans an address after repeated failures (`sv_rcon_maxfailures`). RCON goes to `127.0.0.1` inside the container.
 
-### Live events from `logaddress_add`, not stdout
+### Live events come from `logaddress_add`, not stdout
 
 Once RCON answers, cs16-web runs:
 
@@ -86,57 +79,44 @@ Once RCON answers, cs16-web runs:
 sv_rcon_condebug 0          // ReHLDS otherwise logs every rcon packet, password included
 sv_logsecret <random>
 log on
-logaddress_add <docker-bridge-gateway> 27099
+logaddress_add 127.0.0.1 27099
 ```
 
-HLDS then sends every log line as a UDP packet: `FF FF FF FF S<secret>L 11/28/2026 - 23:01:02: ...` (`sv_log.cpp`). cs16-web listens only on the Docker bridge address, never on `0.0.0.0`, and drops packets that don't come from the game container's IP or don't carry the secret. Connects, entered-the-game, disconnects, kicks, renames, team joins and map changes update the Players tab the moment they happen. Every line appears in the Console tab. The log address is re-asserted every minute, and again whenever the container restarts.
+HLDS then sends each log line as a UDP packet (`FF FF FF FF S<secret>L 11/29/2026 - 00:01:02: ...`, see `sv_log.cpp`). The listener is bound to loopback inside the container and accepts only packets carrying the secret. Connects, entered-the-game, disconnects, kicks, renames, team joins and map changes update the Players tab instantly, and every line appears in the Console tab.
 
-### Bans: three GoldSrc details that matter
+### Bans
 
-1. **In LAN mode every player is `STEAM_ID_LAN`.** `SV_GetIDString` prints `STEAM_ID_LAN` for every Steam client when `sv_lan 1` (the default here), and `SV_CompareUserID` compares those printed strings. So `banid STEAM_ID_LAN` bans everybody. The **Ban** button therefore bans by SteamID only when the player has a real one (`STEAM_x:y:z`), and otherwise bans by IP with `addip`, telling you which it chose. Typing `STEAM_ID_LAN`, `*_ID_PENDING`, `BOT` or `HLTV` on the Bans tab is refused with an explanation.
-2. **Bans survive container recreation.** `banned.cfg` and `listip.cfg` live inside the container and are lost when it's recreated. cs16-web keeps the authoritative list in its JSON file, uploads both files into the new container *before* starting it (so `server.cfg` applies them before the first packet arrives), and re-applies them over RCON once the server is up.
-3. **Players on the Docker host itself all share one address.** Traffic from the host reaches the container through the bridge gateway, and so does cs16-web's own RCON traffic. Banning that address would lock the page out of the server, so it's refused with an explanation.
-
-### Starting and stopping
-
-Start recreates the `cs16-server` container. It inspects the existing container (normally the one `docker compose create` made) and copies its configuration (image, volumes, networks, labels, restart policy), then replaces the env vars and published port from the dialog. Removing and recreating is the only way Docker can change a published port. If no container exists yet, it uses the template saved from the last start, or failing that the bare `cs16-docker:latest` image. Stop is `docker stop` with a 10-second grace period. If the server exits on its own, the page says so and shows the exit code.
-
-`docker compose up` and this page both manage `cs16-server`, and whichever ran last wins. That's expected: running `up` puts the `.env` settings back.
+1. **In LAN mode every player is `STEAM_ID_LAN`.** With `sv_lan 1` (the default here), `SV_GetIDString` prints `STEAM_ID_LAN` for every Steam client, and `SV_CompareUserID` compares those printed strings. So `banid STEAM_ID_LAN` would ban everybody. **Ban** therefore uses the SteamID only when it's a real one (`STEAM_x:y:z`) and otherwise bans by IP with `addip`, telling you which it chose. Typing `STEAM_ID_LAN`, `*_ID_PENDING`, `BOT` or `HLTV` on the Bans tab is refused.
+2. **Bans persist.** The JSON file in the `web_data` volume is authoritative. `banned.cfg` and `listip.cfg` are rewritten from it on every change and before every start (so `server.cfg` applies them before the first packet), and they're re-applied over RCON once the server is up. They survive map changes, server restarts, container restarts and image rebuilds.
+3. Banning `127.0.0.1` (or a range containing it) is refused, because that's how the page talks to HLDS.
 
 ## Security model
 
 | Control | Default |
 | :-- | :-- |
-| Bind address | `CS16WEB_LISTEN` must be loopback, RFC 1918 / ULA, link-local, or CGNAT (100.64/10, e.g. Tailscale). Public addresses are always refused. `0.0.0.0` is refused unless `CS16WEB_ALLOW_WILDCARD=1`. |
-| Source address | Requests from non-LAN addresses get `403`, whatever the bind address. |
-| Login | One password (`CS16WEB_PASSWORD` or `CS16WEB_PASSWORD_FILE`, at least 8 characters, or the binary won't start). Failed logins are throttled. |
-| Session | Random 256-bit token kept in memory, cookie `HttpOnly; SameSite=Strict`, 12 h. Restarting the binary logs everyone out. |
+| Publish address | Port 8027 is published on `WEB_BIND`, default `127.0.0.1`. cs16-web refuses to start if `WEB_BIND` is a public address, or `0.0.0.0` without `WEB_ALLOW_WILDCARD=1`. Allowed: loopback, RFC 1918 / ULA, link-local, CGNAT 100.64/10 (Tailscale). |
+| Source address | Requests from non-LAN addresses get `403`. Docker's port publishing keeps the client's real IP, so this holds even if the port ends up exposed. |
+| Login | One password (`WEB_PASSWORD` or `WEB_PASSWORD_FILE`, at least 8 characters). Failed logins are throttled. |
+| Session | Random 256-bit token kept in memory, cookie `HttpOnly; SameSite=Strict`, 12 h. |
 | CSRF | Every state-changing request needs an `X-CS16Web: 1` header, which cross-site forms can't send. |
-| DNS rebinding | The `Host` header must be an IP literal, `localhost`, or a name listed in `CS16WEB_ALLOWED_HOSTS`. |
-| Headers | Strict CSP (`default-src 'self'`, no inline script or style), `X-Frame-Options: DENY`, `nosniff`, `no-referrer`. |
-| Log feed | Bound to the Docker bridge IP only. Packets must come from the game container and carry the random `sv_logsecret`. |
-| RCON password | Never written to disk by cs16-web, never sent to the browser, never shown in the Console. Read back from the container's environment after a restart. |
-| Container | Compose runs it `read_only`, `cap_drop: ALL`, `no-new-privileges`. |
+| DNS rebinding | The `Host` header must be an IP literal, `localhost`, or a name in `WEB_ALLOWED_HOSTS`. |
+| Headers | Strict CSP (no inline script or style), `X-Frame-Options: DENY`, `nosniff`, `no-referrer`. |
+| Privilege | Runs as the image's non-root `steam` user. No Docker socket: the page can't do anything the game server's own container can't. |
+| Secrets | The RCON password is never written to cs16-web's state, never sent to the browser, never shown in the Console. HLDS never sees the web password: it's stripped from HLDS's environment. |
 
-The Docker socket is the weak point by design: whatever can talk to it is root on the host. That's why the page is LAN-only and password-protected. If you want an extra layer, put a socket proxy such as `tecnativa/docker-socket-proxy` in front, allowing only the `containers` endpoints.
-
-**Host networking (Linux).** The service uses `network_mode: host` so it can bind a specific LAN IP (and check that it's private), reach the game container's RCON directly, and receive its UDP log stream on the bridge. Docker Desktop on macOS and Windows is not supported.
-
-## Configuration
+## Configuration (`.env`)
 
 | Variable | Default | Meaning |
 | :-- | :-- | :-- |
-| `CS16WEB_LISTEN` | `127.0.0.1:8027` | Address to serve on (see the bind rules above). Compose sets it from `WEB_LISTEN`. |
-| `CS16WEB_PASSWORD` / `CS16WEB_PASSWORD_FILE` | *(required)* | Login password. Compose sets it from `WEB_PASSWORD`. |
-| `CS16WEB_ALLOW_WILDCARD` | *(off)* | Set to `1` to allow `0.0.0.0` (non-LAN clients are still rejected). |
-| `CS16WEB_ALLOWED_HOSTS` | *(empty)* | Extra host names you browse with, comma-separated (e.g. `cs.lan`). |
-| `CS16WEB_CONTAINER` | `cs16-server` | Game server container to manage. |
-| `CS16WEB_IMAGE` | `cs16-docker:latest` | Image to use when no container or saved template exists. |
-| `CS16WEB_LOG_PORT` | `27099` | UDP port for the log feed, bound on the Docker bridge IP. Compose sets it from `WEB_LOG_PORT`. |
-| `CS16WEB_DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine socket. |
-| `CS16WEB_DATA` | `/data` | Directory for `state.json`. |
+| `WEB_PASSWORD` / `WEB_PASSWORD_FILE` | *(empty = disabled)* | Login password. Setting it enables the web front end. |
+| `WEB_BIND` | `127.0.0.1` | Host address port 8027 is published on (loopback or a LAN IP). |
+| `WEB_PORT` | `8027` | Host port. |
+| `WEB_ALLOW_WILDCARD` | *(off)* | Set to `1` to allow `WEB_BIND=0.0.0.0`. Non-LAN clients are still rejected. |
+| `WEB_ALLOWED_HOSTS` | *(empty)* | Extra host names you browse with, comma-separated (e.g. `cs.lan`). |
 
-**Known limitation:** if `cs16-server` was started outside this page with `RCON_PASSWORD_FILE` instead of `RCON_PASSWORD`, cs16-web can't read the password and says so. Start the server once from this page to fix it.
+## Separate repo or the same image?
+
+Same repo, same image. You preferred that, and it also makes the design simpler and safer than a sidecar. Process control becomes a child process instead of the Docker socket, so the root-equivalent socket mount, host networking and container recreation are all gone. The cost is about 8 MB of image size for the binary. The server stays fully usable without the page: with no `WEB_PASSWORD`, the startup path is the same `hlds_run` invocation as before.
 
 ## Development
 
@@ -144,22 +124,22 @@ The Docker socket is the weak point by design: whatever can talk to it is root o
 go test ./...
 ```
 
-The unit tests cover the RCON handshake (including multi-packet replies, challenge refresh and the bad-password latch), log-packet decoding, `status`/`stats`/`maps` parsing with the engine's exact printf formats, the ban rules, the bind policy and the container recreation logic.
+The unit tests cover the RCON handshake (multi-packet replies, challenge refresh, the bad-password latch), log-packet decoding, `status`/`stats`/`maps` parsing with the engine's exact printf formats, the ban rules, the bind policy and the launch environment.
 
-[`dev/fakehlds`](dev/fakehlds) is a **test double**, not a game server. It reproduces the ReHLDS wire formats cs16-web uses (RCON, `logaddress_add` with `sv_logsecret`, `status`, `stats`, `maps`, kick/ban/IP-filter behaviour) and reads the same environment variables as `entrypoint.sh`. `fakehlds join` plays a player using a made-up handshake. [`dev/e2e.js`](dev/e2e.js) drives the real page with Playwright: start from the dialog, join, see the connect line in Console, kick, ban (by IP in LAN mode), check that the ban holds across a stop/start that recreates the container, unban, rejoin. To run it on a machine with no Steam access:
+[`dev/test.Dockerfile`](dev/test.Dockerfile) builds a **test image** that mirrors the real image's final stage (same scripts, config, user, paths, healthcheck and cs16-web binary) but installs [`dev/fakehlds`](dev/fakehlds) as `hlds_run`. fakehlds is a test double, not a game server. It takes hlds_run's command line, runs `autoexec.cfg` and `server.cfg`, and reproduces the ReHLDS wire formats cs16-web uses. `fakehlds join` plays a player using a made-up handshake. [`dev/e2e.js`](dev/e2e.js) drives the real page with Playwright through autostart, stop, start from the dialog, joining, the connect line in Console, kick, ban (by IP in LAN mode), the ban holding across a server restart and a `docker restart`, unban and rejoin.
+
+On a **scratch machine** without Steam access (this replaces the `cs16-docker:latest` tag):
 
 ```bash
-docker build -t cs16-fakehlds:dev dev/fakehlds
+docker build -f web/dev/test.Dockerfile -t cs16-docker:latest .
+```
+
+With `WEB_PASSWORD=lanparty2004` in `.env`:
+
+```bash
+docker compose up -d cs16
 ```
 
 ```bash
-docker tag cs16-fakehlds:dev cs16-docker:latest
+node web/dev/e2e.js
 ```
-
-Then follow the quick start with `WEB_LISTEN=127.0.0.1:8027` and run:
-
-```bash
-node dev/e2e.js
-```
-
-Only do the `docker tag` step on a scratch machine: it replaces the real server image tag.

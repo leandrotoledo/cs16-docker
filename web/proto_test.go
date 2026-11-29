@@ -195,42 +195,23 @@ func TestCheckListen(t *testing.T) {
 	}
 }
 
-func TestApplySettings(t *testing.T) {
-	tmpl := map[string]any{
-		"Image":        "cs16-docker:latest",
-		"Env":          []any{"SERVER_NAME=old", "RCON_PASSWORD_FILE=/run/secrets/x", "EXTRA_ARGS=-pingboost 2 -insecure", "FASTDL_URL=http://x/"},
-		"ExposedPorts": map[string]any{"27015/udp": map[string]any{}, "27015/tcp": map[string]any{}, "26900/udp": map[string]any{}},
-		"HostConfig": map[string]any{"PortBindings": map[string]any{
-			"27015/udp": []any{map[string]any{"HostIp": "192.168.1.5", "HostPort": "27015"}},
-			"27015/tcp": []any{map[string]any{"HostIp": "192.168.1.5", "HostPort": "27015"}},
-			"26900/udp": []any{map[string]any{"HostIp": "", "HostPort": "26900"}},
-		}},
-	}
-	b := applySettings(tmpl, Settings{Name: "New", Map: "de_nuke", Network: "lan", MaxPlayers: 8, Port: 27016, RCONPassword: "pw", Secure: true})
-	env := fmt.Sprint(b["Env"])
-	for _, want := range []string{"SERVER_NAME=New", "START_MAP=de_nuke", "PORT=27016", "SV_LAN=1", "RCON_PASSWORD=pw", "EXTRA_ARGS=-pingboost 2", "FASTDL_URL=http://x/"} {
-		if !strings.Contains(env+"]", want) {
-			t.Errorf("env missing %s: %s", want, env)
+func TestLaunchEnv(t *testing.T) {
+	base := []string{"PATH=/bin", "SERVER_NAME=old", "PORT=27015", "RCON_PASSWORD_FILE=/run/secrets/x",
+		"EXTRA_ARGS=-pingboost 2 -insecure", "FASTDL_URL=http://x/", "WEB_PASSWORD=webpw", "CS16WEB_PASSWORD=webpw"}
+	env := strings.Join(launchEnv(base, Settings{Name: "New", Map: "de_nuke", Network: "lan", MaxPlayers: 8, Secure: true}, "pw"), "\n") + "\n"
+	for _, want := range []string{"SERVER_NAME=New\n", "START_MAP=de_nuke\n", "MAX_PLAYERS=8\n", "SV_LAN=1\n",
+		"RCON_PASSWORD=pw\n", "EXTRA_ARGS=-pingboost 2\n", "FASTDL_URL=http://x/\n", "PORT=27015\n", "PATH=/bin\n"} {
+		if !strings.Contains(env, want) {
+			t.Errorf("env missing %q:\n%s", want, env)
 		}
 	}
-	if strings.Contains(env, "-insecure") {
-		t.Error("-insecure kept although Secure was ticked")
+	for _, bad := range []string{"SERVER_NAME=old", "RCON_PASSWORD_FILE", "webpw", "-insecure"} {
+		if strings.Contains(env, bad) {
+			t.Errorf("env should not contain %q:\n%s", bad, env)
+		}
 	}
-	if strings.Contains(env, "RCON_PASSWORD_FILE") {
-		t.Error("RCON_PASSWORD_FILE kept")
-	}
-	pb := b["HostConfig"].(map[string]any)["PortBindings"].(map[string]any)
-	if _, ok := pb["27015/udp"]; ok {
-		t.Error("old port still published")
-	}
-	if _, ok := pb["26900/udp"]; !ok {
-		t.Error("unrelated port dropped")
-	}
-	if ip := pb["27016/udp"].([]any)[0].(map[string]any)["HostIp"]; ip != "192.168.1.5" {
-		t.Errorf("host ip %v", ip)
-	}
-	b = applySettings(deepCopy(tmpl), Settings{Name: "x", Map: "m", Network: "internet", MaxPlayers: 8, Port: 27015, RCONPassword: "pw"})
-	if env := fmt.Sprint(b["Env"]); !strings.Contains(env, "SV_LAN=0") || !strings.Contains(env, "-insecure") {
+	env = strings.Join(launchEnv(base, Settings{Name: "x", Map: "m", Network: "internet", MaxPlayers: 8}, "pw"), "\n")
+	if !strings.Contains(env, "SV_LAN=0") || !strings.Contains(env, "EXTRA_ARGS=-pingboost 2 -insecure") {
 		t.Errorf("internet/insecure: %s", env)
 	}
 }
