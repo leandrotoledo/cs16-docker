@@ -30,6 +30,8 @@ if [ -n "$RCON_PASSWORD_FILE" ]; then
   fi
 fi
 
+export RCON_PASSWORD
+
 if [ "$RCON_PASSWORD" = "changeme" ]; then
   printf '\033[33mWarning: RCON_PASSWORD is still set to the default "changeme". Change it before exposing the server beyond a trusted LAN.\033[0m\n'
 fi
@@ -65,23 +67,7 @@ fi
 if [ -n "$FASTDL_URL" ] && [[ "$FASTDL_URL" != */ ]]; then
   FASTDL_URL="${FASTDL_URL}/"
 fi
-
-# Write env-driven cvars into autoexec.cfg so spaces (e.g. SERVER_NAME) are
-# preserved safely instead of being word-split by Valve's hlds_run wrapper, and
-# so explicit overrides in ./config/server.cfg still take precedence (server.cfg
-# executes after autoexec.cfg).
-escape_cfg() {
-  printf '%s' "$1" | tr -d '\r\n' | sed 's/"/\\"/g'
-}
-
-cat > "${CSTRIKE_DIR}/autoexec.cfg" <<EOF
-// Auto-generated at container start by cs16-docker entrypoint.sh
-hostname "$(escape_cfg "$SERVER_NAME")"
-sv_lan "$(escape_cfg "$SV_LAN")"
-rcon_password "$(escape_cfg "$RCON_PASSWORD")"
-sv_password "$(escape_cfg "$SV_PASSWORD")"
-sv_downloadurl "$(escape_cfg "$FASTDL_URL")"
-EOF
+export FASTDL_URL
 
 # Inject AMX Mod X admins declared via environment variables into users.ini
 # idempotently using a managed marker block so container restarts never duplicate entries.
@@ -125,38 +111,24 @@ if [ -f "$USERS_INI" ]; then
   mv "$TMP_USERS" "$USERS_INI"
 fi
 
-ARGS=(
-  -game cstrike
-  -console
-  -norestart
-  -port "$PORT"
-  +ip 0.0.0.0
-  +maxplayers "$MAX_PLAYERS"
-  +map "$START_MAP"
-  +sv_tags "cs16-docker,rehlds,amxmodx,quakesounds"
-)
-
-if [ -n "$EXTRA_ARGS" ]; then
-  # shellcheck disable=SC2206
-  EXTRA_ARR=($EXTRA_ARGS)
-  ARGS+=("${EXTRA_ARR[@]}")
+# Optional web front end (cs16-web): enabled by setting WEB_PASSWORD. It then
+# supervises HLDS itself (start/stop from the browser) by running
+# start-hlds.sh; otherwise HLDS starts directly, exactly as before.
+WEB_PASSWORD="${WEB_PASSWORD:-}"
+WEB_PASSWORD_FILE="${WEB_PASSWORD_FILE:-}"
+if [ -n "$WEB_PASSWORD" ] || [ -n "$WEB_PASSWORD_FILE" ]; then
+  export CS16WEB_PASSWORD="$WEB_PASSWORD"
+  export CS16WEB_PASSWORD_FILE="$WEB_PASSWORD_FILE"
+  # Inside the container the page listens on the container interface; what
+  # decides exposure is the host address the port is published on
+  # (WEB_BIND), which cs16-web checks is loopback or a private LAN IP.
+  export CS16WEB_LISTEN="0.0.0.0:8027"
+  export CS16WEB_PUBLISH_IP="${WEB_BIND:-127.0.0.1}"
+  export CS16WEB_ALLOW_WILDCARD="${WEB_ALLOW_WILDCARD:-}"
+  export CS16WEB_ALLOWED_HOSTS="${WEB_ALLOWED_HOSTS:-}"
+  export CS16WEB_DATA="${CS16WEB_DATA:-/data}"
+  cd "$HLDS_DIR"
+  exec /usr/local/bin/cs16-web -- "$@"
 fi
 
-if [ "$#" -gt 0 ]; then
-  ARGS+=("$@")
-fi
-
-cat <<EOF
-====================================================================
-  cs16-docker — Counter-Strike 1.6 Dedicated Server (ReHLDS)
-====================================================================
-  Hostname:    ${SERVER_NAME}
-  Map:         ${START_MAP}
-  Max players: ${MAX_PLAYERS}
-  Port:        ${PORT} (UDP/TCP)
-  LAN mode:    ${SV_LAN}
-====================================================================
-EOF
-
-cd "$HLDS_DIR"
-exec ./hlds_run "${ARGS[@]}"
+exec "${HLDS_DIR}/start-hlds.sh" "$@"

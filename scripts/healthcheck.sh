@@ -2,6 +2,11 @@
 set -euo pipefail
 
 # Poll the running CS 1.6 server with a real A2S_INFO UDP query via bash's /dev/udp.
+
+# Stopped on purpose from the web front end: the container is healthy, the
+# game server is just switched off until someone presses Start Server.
+[ -f /tmp/cs16web.stopped ] && exit 0
+
 PORT="${PORT:-27015}"
 [[ "$PORT" =~ ^[0-9]+$ ]] || PORT=27015
 

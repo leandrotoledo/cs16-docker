@@ -1,0 +1,362 @@
+/*
+ * valve.css — re-skins 98.css (MIT, jdan/98.css) with the 2003 Steam/HLDS
+ * olive palette. Colours are the classic Steam skin scheme values
+ * (Window 76 88 68, TextEntry 62 70 55, Border.Bright 136 145 128,
+ * Border.Dark 40 46 34, brand yellow 196 181 80, selection 149 136 49).
+ * Everything is CSS and inline SVG: no bitmaps, so it holds at any zoom.
+ */
+
+/* Tahoma where installed (Windows, macOS); the pixel MS Sans Serif from
+   98.css elsewhere. size-adjust renders Tahoma at ~13px (as in the original
+   dialog) while the pixel font stays at its native 11px. */
+@font-face {
+  font-family: "Valve Tahoma";
+  src: local("Tahoma"), local("Tahoma Regular");
+  size-adjust: 118%;
+}
+@font-face {
+  font-family: "Valve Tahoma";
+  src: local("Tahoma Bold"), local("Tahoma-Bold");
+  font-weight: bold;
+  size-adjust: 118%;
+}
+
+:root {
+  --v-desk: #2c3326;
+  --v-bg: #4c5844;
+  --v-field: #3e4637;
+  --v-bright: #889180;
+  --v-dark: #282e22;
+  --v-inner-light: #5a6650;
+  --v-inner-dark: #3b4534;
+  --v-text: #d8ded3;
+  --v-dull: #a0aa95;
+  --v-yellow: #c4b550;
+  --v-sel: #958831;
+  --v-disabled: #75806b;
+
+  /* 98.css's published build inlines its variables as literal greys, so
+     every bevel it draws is restated below with these olive versions. */
+  --raised: inset -1px -1px var(--v-dark), inset 1px 1px var(--v-bright),
+            inset -2px -2px var(--v-inner-dark), inset 2px 2px var(--v-inner-light);
+  --pressed: inset -1px -1px var(--v-bright), inset 1px 1px var(--v-dark),
+             inset -2px -2px var(--v-inner-light), inset 2px 2px var(--v-inner-dark);
+  --default-raised: inset -2px -2px #10130c, inset 1px 1px #10130c, inset 2px 2px var(--v-bright),
+                    inset -3px -3px var(--v-inner-dark), inset 3px 3px var(--v-inner-light);
+  --default-pressed: inset 2px 2px #10130c, inset -1px -1px #10130c, inset -2px -2px var(--v-bright),
+                     inset 3px 3px var(--v-inner-dark), inset -3px -3px var(--v-inner-light);
+  --field: inset -1px -1px var(--v-bright), inset 1px 1px var(--v-inner-dark),
+           inset -2px -2px var(--v-inner-light), inset 2px 2px var(--v-dark);
+
+  --ui-font: "Valve Tahoma", "Pixelated MS Sans Serif", "MS Sans Serif", Tahoma, sans-serif;
+  --mono-font: "Lucida Console", "Courier New", Courier, "DejaVu Sans Mono", monospace;
+}
+
+html { background: var(--v-desk); }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--v-desk);
+  color: var(--v-text);
+  font-family: var(--ui-font);
+  font-size: 11px;
+}
+
+button, label, input, legend, textarea, select, option, table, .window, .title-bar, li[role=tab], p {
+  font-family: var(--ui-font);
+  font-size: 11px;
+  -webkit-font-smoothing: none;
+}
+
+[hidden] { display: none !important; }
+
+/* ---- windows & title bars ------------------------------------------------- */
+
+.window {
+  box-shadow: inset -1px -1px var(--v-dark), inset 1px 1px var(--v-bright),
+              0 0 0 1px #11140e, 3px 3px 0 1px rgba(0, 0, 0, .25);
+  background: var(--v-bg);
+  padding: 2px;
+  flex: none;            /* dialogs never shrink or reflow */
+}
+
+.title-bar {
+  background: var(--v-bg);
+  height: 22px;
+  padding: 0 4px 0 6px;
+  user-select: none;
+}
+.title-bar-text {
+  font-weight: normal;
+  color: var(--v-text);
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.title-bar.inactive .title-bar-text { color: var(--v-dull); }
+
+/* App icon: a small valve hand-wheel, drawn with CSS. */
+.title-icon {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--v-text);
+}
+.title-icon::before, .title-icon::after {
+  content: "";
+  position: absolute;
+  background: var(--v-text);
+  left: 5px; top: 1px; width: 2px; height: 10px;
+}
+.title-icon::after { transform: rotate(90deg); }
+
+.title-bar-controls button {
+  min-width: 16px;
+  min-height: 14px;
+  width: 16px;
+  height: 14px;
+  background-color: var(--v-bg);
+}
+.title-bar-controls button[aria-label="Close"] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='7' shape-rendering='crispEdges'%3E%3Cpath d='M0 0H2V1H3V2H5V1H6V0H8V1H7V2H6V3H5V4H6V5H7V6H8V7H6V6H5V5H3V6H2V7H0V6H1V5H2V4H3V3H2V2H1V1H0Z' fill='%23D8DED3'/%3E%3C/svg%3E");
+  background-position: top 3px left 4px;
+}
+.title-bar-controls button[aria-label="Minimize"] {
+  background-image: none;
+  position: relative;
+}
+.title-bar-controls button[aria-label="Minimize"]::after {
+  content: ""; position: absolute; left: 4px; bottom: 3px; width: 6px; height: 2px; background: var(--v-text);
+}
+
+.window-body { margin: 6px 10px 10px; }
+
+/* ---- buttons -------------------------------------------------------------- */
+
+button {
+  background: var(--v-bg);
+  box-shadow: var(--raised);
+  color: transparent;
+  text-shadow: 0 0 var(--v-text);
+  min-width: 60px;
+  padding: 0 10px;
+}
+button.default { box-shadow: var(--default-raised); }
+button:not(:disabled):active { box-shadow: var(--pressed); text-shadow: 1px 1px var(--v-text); }
+button.default:not(:disabled):active { box-shadow: var(--default-pressed); }
+@media (not (hover)) { button:not(:disabled):hover { box-shadow: var(--raised); } }
+button:focus { outline: 1px dotted var(--v-text); outline-offset: -4px; }
+button:disabled { text-shadow: 0 0 var(--v-disabled), 1px 1px 0 var(--v-dark); }
+:disabled, :disabled + label { color: var(--v-disabled); }
+.title-bar-controls button:not(:disabled):active { padding: 0; background-position: top 4px left 5px; }
+
+/* ---- fields --------------------------------------------------------------- */
+
+input[type="text"], input[type="password"], input[type="number"], select, textarea {
+  box-shadow: var(--field);
+  background-color: var(--v-field);
+  color: var(--v-text);
+  font-family: var(--ui-font);
+  font-size: 11px;
+  line-height: normal;
+}
+input[type="text"]:read-only, input[type="password"]:read-only, input[type="text"]:disabled, select:disabled {
+  background-color: var(--v-bg);
+  color: var(--v-dull);
+}
+input::selection, textarea::selection { background: var(--v-sel); color: #fff; }
+
+select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='17' shape-rendering='crispEdges'%3E%3Crect width='16' height='17' fill='%23282E22'/%3E%3Crect width='15' height='16' fill='%23889180'/%3E%3Crect x='1' y='1' width='14' height='15' fill='%233B4534'/%3E%3Crect x='1' y='1' width='13' height='14' fill='%235A6650'/%3E%3Crect x='2' y='2' width='12' height='13' fill='%234C5844'/%3E%3Cpath d='M11 6H4V7H5V8H6V9H7V10H8V9H9V8H10V7H11V6Z' fill='%23D8DED3'/%3E%3C/svg%3E");
+  background-position: top 2px right 2px;
+  padding-right: 22px;
+  cursor: default;
+}
+select:active { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='17' shape-rendering='crispEdges'%3E%3Crect width='16' height='17' fill='%23282E22'/%3E%3Crect x='1' y='1' width='15' height='16' fill='%233B4534'/%3E%3Crect x='1' y='1' width='14' height='15' fill='%234C5844'/%3E%3Cg transform='translate%281 1%29'%3E%3Cpath d='M11 6H4V7H5V8H6V9H7V10H8V9H9V8H10V7H11V6Z' fill='%23D8DED3'/%3E%3C/g%3E%3C/svg%3E"); }
+select:focus { color: #fff; background-color: var(--v-sel); }
+select:focus option, option { color: var(--v-text); background-color: var(--v-field); }
+
+input[type="checkbox"] + label::before {
+  background: var(--v-field);
+  box-shadow: var(--field);
+}
+input[type="checkbox"]:active + label::before { background: var(--v-bg); }
+input[type="checkbox"]:checked + label::after { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7' shape-rendering='crispEdges'%3E%3Cpath d='M7 0H6V1H5V2H4V3H3V4H2V3H1V2H0V5H1V6H2V7H3V6H4V5H5V4H6V3H7V0Z' fill='%23D8DED3'/%3E%3C/svg%3E"); }
+input[type="checkbox"]:focus + label,
+input[type="radio"]:focus + label { outline: 1px dotted var(--v-text); }
+
+/* ---- form layout: right-aligned labels, like Start Dedicated Server ------ */
+
+.form-grid { display: grid; grid-template-columns: 102px 1fr; column-gap: 8px; row-gap: 11px; align-items: center; }
+.form-grid > label { justify-content: flex-end; text-align: right; white-space: nowrap; }
+/* 98.css greys a label that follows a read-only input; in this grid that
+   label belongs to the next row, so restate the colour. */
+.form-grid > label, .form-grid > :read-only + label { color: var(--v-dull); }
+.form-grid > label.focus { color: var(--v-yellow); }
+.form-grid > .full { grid-column: 2; }
+.form-grid input[type="text"], .form-grid input[type="password"], .form-grid select { width: 100%; }
+.form-grid .short { width: 80px !important; }
+.form-grid .check label { color: var(--v-dull); }
+.form-grid .check input:focus + label { color: var(--v-yellow); }
+.form-grid .buttons { display: flex; gap: 8px; margin-top: 4px; }
+.inline { display: flex; gap: 6px; align-items: center; }
+.inline > select, .inline > input { flex: 1; min-width: 0; }
+
+/* ---- tabs: square Valve tabs, selected one raised and joined -------------- */
+
+menu[role=tablist] { padding-left: 2px; margin-bottom: -1px; }
+menu[role=tablist] > li {
+  border-radius: 0;
+  background: var(--v-bg);
+  box-shadow: inset -1px 0 var(--v-dark), inset 1px 1px var(--v-bright), inset -2px 0 var(--v-inner-dark);
+  margin-top: 2px;
+}
+menu[role=tablist] > li > a {
+  color: var(--v-dull);
+  margin: 3px 9px 4px;
+  cursor: default;
+}
+menu[role=tablist] > li[aria-selected=true] {
+  background-color: var(--v-bg);
+  margin-top: 0;
+  padding-bottom: 1px;
+  margin-left: -2px;
+  margin-right: -2px;
+  z-index: 8;
+}
+menu[role=tablist] > li[aria-selected=true] > a { color: var(--v-yellow); margin-top: 4px; }
+menu[role=tablist] > li > a:focus { outline: 1px dotted var(--v-text); }
+menu[role=tablist] > li[aria-selected=true] > a:focus { outline: none; }
+.tabpanel {
+  position: relative;
+  z-index: 2;
+  background: var(--v-bg);
+  box-shadow: inset -1px -1px var(--v-dark), inset 1px 1px var(--v-bright);
+  padding: 10px;
+  height: 340px;
+  box-sizing: border-box;
+}
+.tabpanel > section { height: 100%; display: flex; flex-direction: column; gap: 8px; }
+
+/* ---- list panels (Players, Bans, Configure) ------------------------------ */
+
+.sunken-panel {
+  border: none;
+  border-image: none;
+  box-shadow: var(--field);
+  padding: 2px;
+  background-color: var(--v-field);
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+table { background-color: var(--v-field); color: var(--v-text); width: 100%; }
+table > thead > tr > * {
+  background: var(--v-bg);
+  color: var(--v-text);
+  box-shadow: var(--raised);
+  text-align: left;
+  height: 18px;
+  z-index: 1;
+}
+table > tbody > tr > * { height: 16px; }
+table > tbody > tr { cursor: default; }
+table > tbody > tr.highlighted { background-color: var(--v-sel); color: #fff; }
+table td.num, table th.num { text-align: right; }
+table td.dim { color: var(--v-dull); }
+table tr.highlighted td.dim { color: #fff; }
+
+.buttonbar { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+.buttonbar .grow { flex: 1; color: var(--v-dull); }
+
+/* ---- console --------------------------------------------------------------- */
+
+.console {
+  font-family: var(--mono-font);
+  font-size: 12px;
+  line-height: 14px;
+  color: var(--v-text);
+  white-space: pre-wrap;
+  word-break: break-all;
+  padding: 3px 5px;
+  -webkit-font-smoothing: auto;
+  user-select: text;
+}
+.console .echo { color: var(--v-yellow); }
+.console .note { color: var(--v-dull); }
+.console-input { display: flex; gap: 6px; }
+.console-input input { flex: 1; font-family: var(--mono-font); font-size: 12px; }
+
+/* ---- statistics --------------------------------------------------------- */
+
+.graph {
+  display: block;
+  width: 100%;
+  height: 170px;
+  background: #1f241a;
+  box-shadow: inset -1px -1px var(--v-bright), inset 1px 1px var(--v-dark);
+}
+.legend { display: flex; gap: 14px; color: var(--v-dull); }
+.legend i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 4px; }
+.readouts { grid-template-columns: repeat(4, 64px 1fr); row-gap: 8px; }
+.readouts input { width: 100%; text-align: right; }
+
+/* ---- scrollbars ------------------------------------------------------------ */
+
+::-webkit-scrollbar-corner { background: var(--v-bg); }
+::-webkit-scrollbar-track { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='2' shape-rendering='crispEdges'%3E%3Crect width='2' height='2' fill='%234C5844'/%3E%3Crect width='1' height='1' fill='%235A6650'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%235A6650'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-thumb {
+  background-color: var(--v-bg);
+  box-shadow: var(--raised);
+}
+::-webkit-scrollbar-button:vertical:start { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='17' shape-rendering='crispEdges'%3E%3Crect width='16' height='17' fill='%23282E22'/%3E%3Crect width='15' height='16' fill='%23889180'/%3E%3Crect x='1' y='1' width='14' height='15' fill='%233B4534'/%3E%3Crect x='1' y='1' width='13' height='14' fill='%235A6650'/%3E%3Crect x='2' y='2' width='12' height='13' fill='%234C5844'/%3E%3Cpath d='M8 6H7V7H6V8H5V9H4V10H11V9H10V8H9V7H8V6Z' fill='%23D8DED3'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-button:vertical:end { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='17' shape-rendering='crispEdges'%3E%3Crect width='16' height='17' fill='%23282E22'/%3E%3Crect width='15' height='16' fill='%23889180'/%3E%3Crect x='1' y='1' width='14' height='15' fill='%233B4534'/%3E%3Crect x='1' y='1' width='13' height='14' fill='%235A6650'/%3E%3Crect x='2' y='2' width='12' height='13' fill='%234C5844'/%3E%3Cpath d='M11 6H4V7H5V8H6V9H7V10H8V9H9V8H10V7H11V6Z' fill='%23D8DED3'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-button:horizontal:start { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='17' shape-rendering='crispEdges'%3E%3Crect width='16' height='17' fill='%23282E22'/%3E%3Crect width='15' height='16' fill='%23889180'/%3E%3Crect x='1' y='1' width='14' height='15' fill='%233B4534'/%3E%3Crect x='1' y='1' width='13' height='14' fill='%235A6650'/%3E%3Crect x='2' y='2' width='12' height='13' fill='%234C5844'/%3E%3Cpath d='M9 4H8V5H7V6H6V7H5V8H6V9H7V10H8V11H9V4Z' fill='%23D8DED3'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-button:horizontal:end { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='17' shape-rendering='crispEdges'%3E%3Crect width='16' height='17' fill='%23282E22'/%3E%3Crect width='15' height='16' fill='%23889180'/%3E%3Crect x='1' y='1' width='14' height='15' fill='%233B4534'/%3E%3Crect x='1' y='1' width='13' height='14' fill='%235A6650'/%3E%3Crect x='2' y='2' width='12' height='13' fill='%234C5844'/%3E%3Cpath d='M7 4H6V11H7V10H8V9H9V8H10V7H9V6H8V5H7V4Z' fill='%23D8DED3'/%3E%3C/svg%3E"); }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-color: var(--v-bg) var(--v-inner-dark); }
+}
+
+/* ---- modal message boxes ---------------------------------------------------- */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 24, 16, .35);
+  z-index: 100;
+}
+.msgbox { width: 340px; }
+.msgbox p { margin: 6px 0 14px; line-height: 15px; white-space: pre-wrap; color: var(--v-text); }
+.msgbox .buttonbar { justify-content: center; }
+.status-line { color: var(--v-dull); min-height: 14px; }
+.form-grid > .status-line:empty { display: none; }
+.w-start .buttons button.default { min-width: 90px; }
+.status-line.err { color: var(--v-yellow); }
+
+/* ---- fixed dialog sizes (no responsive reflow, on purpose) ---------------- */
+
+.w-login { width: 280px; }
+.w-start { width: 309px; }
+.w-running { width: 620px; }
+button.wide { min-width: 90px; }
+.spacer { flex: 1; }
+th.w45 { width: 45%; }
+.cvar-label { min-width: 110px; justify-content: flex-end; color: var(--v-dull); }
+.legend .c-fps { background: #c4b550; }
+.legend .c-players { background: #d8ded3; }
+.legend .c-in { background: #7fa36b; }
+.legend .c-out { background: #b07a52; }
+
+/* The focused field's label turns yellow, as "Game" does in the original. */
+.form-grid > label:has(+ :focus),
+.form-grid > label:has(+ .inline :focus) { color: var(--v-yellow); }
+.form-grid input[type="text"], .form-grid input[type="password"], .form-grid select { height: 23px; }
+table > tbody > tr > * { height: 18px; }

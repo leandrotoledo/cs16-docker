@@ -1,4 +1,14 @@
 # syntax=docker/dockerfile:1
+
+# Optional web front end (cs16-web): one static Go binary, enabled at runtime
+# by setting WEB_PASSWORD. Built first so its layer caches independently.
+FROM golang:1.24-alpine AS web
+WORKDIR /src
+COPY web/go.mod ./
+COPY web/*.go ./
+COPY web/static ./static
+RUN rm -f ./*_test.go && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /cs16-web .
+
 FROM ubuntu:24.04
 
 LABEL org.opencontainers.image.title="cs16-docker"
@@ -26,8 +36,8 @@ RUN dpkg --add-architecture i386 && \
 # Run HLDS as a dedicated non-root user.
 RUN groupadd -r steam && \
     useradd -r -g steam -m -d /opt/steam -s /bin/bash steam && \
-    mkdir -p /config /fastdl /opt/steam/hlds /opt/steam/fastdl && \
-    chown -R steam:steam /config /fastdl /opt/steam
+    mkdir -p /config /fastdl /data /opt/steam/hlds /opt/steam/fastdl && \
+    chown -R steam:steam /config /fastdl /data /opt/steam
 
 USER steam
 WORKDIR /opt/steam
@@ -100,17 +110,24 @@ RUN cd /opt/steam/hlds/cstrike/addons/amxmodx/scripting && \
 COPY --chown=steam:steam config/ /opt/steam/hlds/cstrike/
 RUN rm -f /opt/steam/hlds/cstrike/README.md
 
-# 5. Install entrypoint and healthcheck scripts.
+# 5. Install entrypoint, launcher and healthcheck scripts, plus the optional
+#    web front end (inactive unless WEB_PASSWORD is set).
 WORKDIR /opt/steam/hlds
 COPY --chown=steam:steam scripts/entrypoint.sh ./entrypoint.sh
+COPY --chown=steam:steam scripts/start-hlds.sh ./start-hlds.sh
 COPY --chown=steam:steam scripts/healthcheck.sh ./healthcheck.sh
-RUN chmod +x ./entrypoint.sh ./healthcheck.sh
+COPY --from=web /cs16-web /usr/local/bin/cs16-web
+RUN chmod +x ./entrypoint.sh ./start-hlds.sh ./healthcheck.sh
 
-EXPOSE 27015/udp 27015/tcp 26900/udp
+# Web front end state (settings without the RCON password, ban list).
+VOLUME /data
+
+EXPOSE 27015/udp 27015/tcp 26900/udp 8027/tcp
 
 # Poll the running server with a real A2S_INFO UDP query.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
     CMD ["./healthcheck.sh"]
 
 # tini handles SIGTERM from `docker stop` cleanly since hlds_run ignores PID 1 signals.
+# In web mode tini's child is cs16-web, which stops HLDS's process group first.
 ENTRYPOINT ["/usr/bin/tini", "--", "./entrypoint.sh"]

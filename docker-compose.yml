@@ -14,6 +14,10 @@ services:
       - "${PORT:-27015}:${PORT:-27015}/tcp"
       # Optional Steam/VAC port (only needed if running sv_lan 0 on the internet)
       # - "26900:26900/udp"
+      # Optional web front end (active only when WEB_PASSWORD is set). Published
+      # on loopback by default; set WEB_BIND to this machine's LAN IP to reach
+      # it from other PCs. Public addresses are refused (see web/README.md).
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8027}:8027/tcp"
     environment:
       SERVER_NAME: "${SERVER_NAME:-CS 1.6 LAN Server}"
       MAX_PLAYERS: "${MAX_PLAYERS:-10}"
@@ -32,11 +36,18 @@ services:
       AMXX_ADMIN_IP: "${AMXX_ADMIN_IP:-}"
       AMXX_ADMIN_FLAGS: "${AMXX_ADMIN_FLAGS:-abcdefghijklmnopqrstuv}"
       EXTRA_ARGS: "${EXTRA_ARGS:-}"
+      # Web front end: empty WEB_PASSWORD = disabled, HLDS starts as before.
+      WEB_PASSWORD: "${WEB_PASSWORD:-}"
+      WEB_BIND: "${WEB_BIND:-127.0.0.1}"
+      WEB_ALLOWED_HOSTS: "${WEB_ALLOWED_HOSTS:-}"
+      WEB_ALLOW_WILDCARD: "${WEB_ALLOW_WILDCARD:-}"
     volumes:
       # Edit server.cfg, mapcycle.txt, per-map configs, or plugins.ini here without rebuilding.
       - ./config:/config:ro
       # Populated on startup with ONLY public client-downloadable custom assets (+ .bz2) for the fastdl sidecar.
       - fastdl_data:/fastdl
+      # Web front end state: last Start Server settings and the ban list.
+      - web_data:/data
 
   fastdl:
     image: nginx:1.27-alpine
@@ -58,3 +69,4 @@ services:
 
 volumes:
   fastdl_data:
+  web_data:
