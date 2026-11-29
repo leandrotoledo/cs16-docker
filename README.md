@@ -43,7 +43,7 @@ connect <server-lan-ip>:27015
 
 ## Licensing & Asset Provenance
 
-The licensing boundary is the first design constraint of this repository. **No proprietary binaries, third-party game audio, or community map files are committed to Git.** Only the Dockerfile, helper scripts, `manifest.json`, the MIT-licensed [`plugins/cs16_mapmodes.sma`](plugins/cs16_mapmodes.sma) plugin, and plain-text server configs live in this repository (licensed under [MIT](LICENSE)). Everything else is downloaded and SHA-256 verified at `docker build` time.
+The licensing boundary is the first design constraint of this repository. **No proprietary binaries, third-party game audio, or community map files are committed to Git.** Only the Dockerfile, helper scripts, `manifest.json`, and plain-text server configs live in this repository (licensed under [MIT](LICENSE)). Everything else is downloaded and SHA-256 verified at `docker build` time.
 
 > [!IMPORTANT]
 > **Do not push a built `cs16-docker` image to a public container registry.**
@@ -53,9 +53,10 @@ The licensing boundary is the first design constraint of this repository. **No p
 
 | Component | Source | License (Verified) | How It Is Handled |
 | :--- | :--- | :--- | :--- |
-| **cs16-docker** (Dockerfile, scripts, `cs16_mapmodes.sma`, configs, docs) | This repo | **MIT** | Committed in this repository. |
+| **cs16-docker** (Dockerfile, scripts, configs, docs) | This repo | **MIT** | Committed in this repository. |
 | **Valve HLDS & CS 1.6 assets** (`app 90`, `mod cstrike`, `-beta steam_legacy`) | SteamCMD (Valve) | **Proprietary** ([Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/)) | Never committed. Fetched at build time via SteamCMD (`+app_set_config 90 mod cstrike +app_update 90 -beta steam_legacy validate`). |
 | **ReHLDS** (`3.15.0.896`) | [rehlds/ReHLDS](https://github.com/rehlds/ReHLDS) | **MIT** (transitioned from GPL-3.0 in July 2025; see upstream `LICENSE-TRANSITION.md`) | Downloaded at build time with SHA-256 verification. |
+| **ReGameDLL_CS** (`5.30.0.814`) | [rehlds/ReGameDLL_CS](https://github.com/rehlds/ReGameDLL_CS) | **MIT** | Downloaded at build time with SHA-256 verification; replaces `cstrike/dlls/cs.so`. |
 | **Metamod-R** (`1.3.0.149`) | [rehlds/Metamod-R](https://github.com/rehlds/Metamod-R) | **GPL-3.0-only** | Downloaded at build time with SHA-256 verification. |
 | **AMX Mod X** (`1.9.0.5303`, base + cstrike) | [alliedmodders/amxmodx](https://github.com/alliedmodders/amxmodx) | **GPL-3.0-or-later with two special exceptions** (see details below) | Downloaded at build time with SHA-256 verification. |
 | **YaPB** (`4.4.957`) + **YaPB Graph DB** | [yapb/yapb](https://github.com/yapb/yapb) · [yapb/graph](https://github.com/yapb/graph) | **The Unlicense** (public domain) | Downloaded at build time with SHA-256 verification; custom-map graphs downloaded on demand or auto-analyzed and cached in `/data/yapb/data`. |
@@ -105,7 +106,7 @@ Downloading a bare `.bsp` is rarely enough in GoldSrc: maps can reference extern
 | :--- | :--- | :--- | :--- |
 | `fy_iceworld` | `de_vegas.wad` (`lv_marble`) | `mp_freezetime 0`, `mp_roundtime 1.75` (`prefix_fy.cfg`) | Classic Fight Yard arena. |
 | `fy_snow` | `gfx/env/snow*.tga`, `sound/de_torn/tk_windStreet.wav`, `maps/fy_snow.res` | `mp_freezetime 0`, `mp_roundtime 1.75` (`prefix_fy.cfg`) | Classic winter Fight Yard arena. |
-| `awp_map` | Stock `halflife.wad` | AWP + Knife only, `mp_freezetime 0`, `mp_roundtime 1.75` | Map lacks weapon-strip entities; `cs16_mapmodes.amxx` strips pistols and blocks buying. |
+| `awp_map` | Stock `halflife.wad` | AWP + Knife only, `mp_freezetime 0`, `mp_roundtime 1.75` | Map lacks weapon-strip entities; ReGameDLL_CS strips pistols and disables buying (`mp_buytime 0`). |
 | `scoutzknivez` | All 25 textures embedded in BSP | `sv_gravity 400`, Scout + Knife only, `mp_freezetime 0` | Low-gravity Scout arena. |
 | `35hp_2` | 10 embedded + stock `halflife.wad`/`decals.wad` | Knife only, `mp_freezetime 0`, `mp_roundtime 1.75` | **Sets 35 HP natively via map entities** (`trigger_multiple` → `game_player_hurt dmg=65`); server does not override HP. |
 | `he_glass` | Stock `cstrike.wad`/`halflife.wad`/`decals.wad` | HE Grenade + Knife only, `mp_freezetime 0`, `mp_roundtime 1.75` | Strips default pistols so players break the glass with grenades and knives. |
@@ -133,23 +134,21 @@ Plus stock Valve anchors (`de_dust2`, `de_inferno`, `de_nuke` in default rotatio
 
 ### Verified Finding: Does GoldSrc Execute `maps/<mapname>.cfg`?
 
-**No — verified directly on ReHLDS `3.15.0.896` + Valve `cs.so`.**
-Inspecting both `engine_i486.so` and `cstrike/dlls/cs.so` (and testing live `changelevel` transitions with probe files) confirms that GoldSrc/ReHLDS does **not** natively execute `cstrike/maps/<mapname>.cfg`. Only `autoexec.cfg`, `server.cfg`, and `mapchangecfgfile` are native engine config hooks.
+**No — verified directly on ReHLDS `3.15.0.896` + `cs.so`.**
+Inspecting both `engine_i486.so` and `cstrike/dlls/cs.so` (and testing live `changelevel` transitions with probe files) confirms that GoldSrc/ReHLDS/ReGameDLL_CS does **not** natively execute `cstrike/maps/<mapname>.cfg`. Only `autoexec.cfg`, `server.cfg`, and `mapchangecfgfile` are native engine config hooks.
 
-Instead, **AMX Mod X** (`amxmodx_mm_i386.so`) natively supports per-map configs under `cstrike/addons/amxmodx/configs/maps/`:
+Instead, **AMX Mod X** (`amxmodx_mm_i386.so` / `admin.amxx`) natively supports per-map configs under `cstrike/addons/amxmodx/configs/maps/`:
 1. `prefix_<prefix>.cfg` (e.g., `prefix_fy.cfg`, `prefix_aim.cfg`, `prefix_surf.cfg`)
 2. `<mapname>.cfg` (e.g., `scoutzknivez.cfg`, `awp_map.cfg`, `cs_deagle5.cfg`, `he_glass.cfg`, `35hp_2.cfg`, `aim_texture.cfg`)
 
-### How Teardown + Immediate Loading Work Together
+### How Teardown + Native Map Modes Work Together
 
 Without teardown, loading `scoutzknivez` (`sv_gravity 400`) or `surf_ski_2` (`sv_airaccelerate 100`) would leave broken physics behind on `de_dust2`. Conversely, AMX Mod X's built-in `delayed_load` waits **6.1 seconds** after map start before running `configs/maps/*.cfg`.
 
-`cs16-docker` eliminates both bugs with a two-step lifecycle on every map load:
+`cs16-docker` handles both cleanly using native engine/GameDLL features:
 
-1. **Teardown (`mapchangecfgfile "server.cfg"`)**: ReHLDS re-executes [`config/server.cfg`](config/server.cfg) on **every** map change, resetting `sv_gravity 800`, `sv_airaccelerate 10`, `mp_freezetime 3`, `mp_roundtime 2.0`, `mp_startmoney 800`, `mp_buytime 0.5`, `cs16_weapon_mode "none"`, `cs16_instant_respawn 0`, and `cs16_respawn_weapons "none"`.
-2. **Immediate Per-Map Override ([`plugins/cs16_mapmodes.sma`](plugins/cs16_mapmodes.sma))**: 0.5 seconds after `plugin_cfg()` (immediately after `server.cfg` finishes tearing down, and 5.6 seconds ahead of AMX Mod X's 6.1s task), `cs16_mapmodes.amxx` executes `configs/maps/prefix_<prefix>.cfg` and `configs/maps/<mapname>.cfg`, then enforces:
-   - **Weapon restrictions (`cs16_weapon_mode`)**: strips disallowed spawn weapons (like USP/Glock on `awp_map` and `he_glass`), equips the mode's weapon + reserve ammo, blocks buying, and blocks picking up disallowed weapons via `Ham_AddPlayerItem`.
-   - **Aim instant respawn (`cs16_instant_respawn`)**: respawns killed players after `cs16_respawn_delay` seconds via `Ham_CS_RoundRespawn`.
+1. **Teardown (`mapchangecfgfile "server.cfg"`)**: ReHLDS re-executes [`config/server.cfg`](config/server.cfg) on **every** map change, resetting `sv_gravity 800`, `sv_airaccelerate 10`, `mp_freezetime 3`, `mp_roundtime 2.0`, `mp_startmoney 800`, `mp_buytime 0.5`, `mp_t_default_weapons_*`, `mp_ct_default_weapons_*`, `mp_t_default_grenades`, `mp_ct_default_grenades`, `mp_free_armor 0`, and `mp_forcerespawn 0`.
+2. **Per-Map Override (`admin.amxx` + ReGameDLL_CS)**: Stock AMX Mod X executes `configs/maps/prefix_<prefix>.cfg` and `configs/maps/<mapname>.cfg`, using ReGameDLL_CS cvars (`mp_t_default_weapons_*`, `mp_ct_default_weapons_*`, `mp_t_default_grenades`, `mp_free_armor`, `mp_buytime 0`, `mp_forcerespawn`) plus `sv_restart 1` on loadout/physics-critical maps so Round 1 restarts cleanly with the new rules.
 
 All per-map `.cfg` files live in [`config/addons/amxmodx/configs/maps/`](config/addons/amxmodx/configs/maps/) and can be edited without rebuilding.
 
@@ -269,7 +268,7 @@ Edit [`config/addons/amxmodx/configs/users.ini`](config/addons/amxmodx/configs/u
 [**YaPB**](https://github.com/yapb/yapb) (`4.4.957`, public domain) is installed via Metamod-R and **disabled by default** (`yb_quota "0"`). Enable and tune bots from the **Start Dedicated Server** dialog or live mid-match from the **Bots** tab in the Web UI (fill vs. fixed count, target players, difficulty `Beginner`–`Expert`, and wait-for-human-player).
 
 - **Zero-maintenance custom map navigation**: YaPB ships 47 stock map graphs, automatically downloads graphs for 9,700+ community maps from `yapb.jeefo.net` on first load (covering 11 of the 12 bundled custom maps), and automatically flood-fill analyzes any unknown or offline custom map (`yb_graph_analyze_auto_start "1"`). All downloaded and generated `.graph` files are cached in `/data/yapb/data/graph/` across container restarts, with outbound telemetry disabled (`yb_graph_auto_collect_db "0"`).
-- **Specialty map awareness**: bots automatically receive restricted loadouts and instant respawn from [`cs16_mapmodes.sma`](plugins/cs16_mapmodes.sma), plus per-map behavior hints on `35hp_2` (knife-only), `he_glass` (grenadier mode), and `aim_*` (instant respawn), torn down cleanly by [`config/server.cfg`](config/server.cfg) on map change.
+- **Specialty map awareness**: bots automatically receive restricted loadouts and instant respawn from ReGameDLL_CS per-map cvars, plus per-map behavior hints on `35hp_2` (knife-only), `he_glass` (grenadier mode), and `aim_*` (instant respawn), torn down cleanly by [`config/server.cfg`](config/server.cfg) on map change.
 - **Surf maps (`surf_*`)**: CS 1.6 bots cannot air-strafe surf ramps, and the server intentionally does not alter your bot setting automatically on `surf_*` maps — uncheck **Enable Bots** on the **Bots** tab when switching to `surf_ski_2`.
 
 ---
@@ -298,14 +297,13 @@ Check the container is healthy (`A2S_INFO` UDP check on `:27015`, FastDL `/healt
 docker compose ps
 ```
 
-Inspect active engine, mods, plugins, per-map mode state, and player loadouts via RCON:
+Inspect active engine, GameDLL, mods, plugins, and bots via RCON:
 
 ```text
 version             # ReHLDS 3.15.0.896-dev
+game version        # ReGameDLL_CS 5.30.0.814
 meta list           # AMX Mod X & YaPB — RUN
-amxx plugins        # cs16_mapmodes.amxx & AQS.amxx — running
+amxx plugins        # AQS.amxx & core admin plugins — running
 yb status           # YaPB version, active graph status, and bot quota
-cs16_mode_status    # Active map, gravity, airaccelerate, freezetime, roundtime, weapon_mode, instant_respawn
-cs16_player_weapons # Alive players' HP and carried weapons
 amx_reloadadmins    # Reloads and prints configured admin count
 ```

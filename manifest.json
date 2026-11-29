@@ -19,6 +19,22 @@
       }
     },
     {
+      "id": "regamedll-cs",
+      "name": "ReGameDLL_CS",
+      "category": "gamedll",
+      "version": "5.30.0.814",
+      "url": "https://github.com/rehlds/ReGameDLL_CS/releases/download/5.30.0.814/regamedll-bin-5.30.0.814.zip",
+      "sha256": "457f5c96a4d10280fcad47f106cbd5be86363a47df1ccab91c514e9d1bc6fd18",
+      "license": "MIT",
+      "source": "https://github.com/rehlds/ReGameDLL_CS",
+      "notes": "MIT-licensed reverse-engineered CS 1.6 GameDLL (cstrike/dlls/cs.so). Provides native mp_forcerespawn, mp_t_default_weapons_*, mp_ct_default_weapons_*, mp_free_armor, and mp_buytime 0.",
+      "install": {
+        "mode": "extract",
+        "subdir": "bin/linux32/cstrike",
+        "dest": "cstrike"
+      }
+    },
+    {
       "id": "metamod-r",
       "name": "Metamod-R",
       "category": "mod",
@@ -191,7 +207,7 @@
       "sha256": "166af87d88280cc62abc1b6030e390a6709bdc363b0bf8215bff3a1f56aa73ca",
       "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
       "source": "https://gamebanana.com/mods/87445",
-      "notes": "Tier 1 AWP sniper arena. Uses stock halflife.wad textures only; AWP + knife restriction enforced by cs16_mapmodes.amxx.",
+      "notes": "Tier 1 AWP sniper arena. Uses stock halflife.wad textures only; AWP + knife restriction configured via ReGameDLL_CS.",
       "install": {
         "mode": "extract",
         "subdir": "awp_map/cstrike",
@@ -253,7 +269,7 @@
       "sha256": "9278f275b14e849dcbf0db49c9675a9ee2006bf4b3d3088ba4e65d39cb43671b",
       "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
       "source": "https://gamebanana.com/mods/510108",
-      "notes": "Tier 1 breakable glass HE grenade arena. Uses stock cstrike.wad/halflife.wad/decals.wad; HE + knife restriction enforced by cs16_mapmodes.amxx.",
+      "notes": "Tier 1 breakable glass HE grenade arena. Uses stock cstrike.wad/halflife.wad/decals.wad; HE + knife restriction configured via ReGameDLL_CS.",
       "install": {
         "mode": "extract",
         "include": [
@@ -275,7 +291,7 @@
       "sha256": "514ad48bd777db72851328d41e3697880e0f1cf0f5803f722954300bf4561f33",
       "license": "Unstated original license (GameBanana submission tagged CC-BY-NC-ND-4.0)",
       "source": "https://gamebanana.com/mods/512598",
-      "notes": "Tier 1 Desert Eagle arena. Uses stock cstrike.wad/halflife.wad/decals.wad; Deagle + knife restriction reinforced by cs16_mapmodes.amxx.",
+      "notes": "Tier 1 Desert Eagle arena. Uses stock cstrike.wad/halflife.wad/decals.wad; Deagle + knife restriction configured via ReGameDLL_CS.",
       "install": {
         "mode": "extract",
         "dest": "cstrike"
