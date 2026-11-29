@@ -25,6 +25,7 @@ const (
 )
 
 type Auth struct {
+	disabled bool
 	passHash [32]byte
 	mu       sync.Mutex
 	sessions map[string]time.Time
@@ -33,6 +34,9 @@ type Auth struct {
 }
 
 func NewAuth(password string) *Auth {
+	if password == "" {
+		return &Auth{disabled: true, sessions: map[string]time.Time{}}
+	}
 	return &Auth{passHash: sha256.Sum256([]byte(password)), sessions: map[string]time.Time{}}
 }
 
@@ -47,6 +51,9 @@ func randomHex(n int) string {
 // Login checks the password. Failures are throttled globally: each failure
 // in a burst adds a second of delay, capped at 10s.
 func (a *Auth) Login(password string) (string, bool) {
+	if a.disabled {
+		return randomHex(32), true
+	}
 	a.mu.Lock()
 	if time.Since(a.lastFail) > 5*time.Minute {
 		a.failures = 0
@@ -82,6 +89,9 @@ func (a *Auth) Login(password string) (string, bool) {
 }
 
 func (a *Auth) Valid(r *http.Request) bool {
+	if a.disabled {
+		return true
+	}
 	c, err := r.Cookie(cookieName)
 	if err != nil {
 		return false
@@ -120,7 +130,7 @@ func guard(allowedHosts map[string]bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.RemoteAddr)
 		if err != nil || !lanIP(net.ParseIP(host)) {
-			http.Error(w, "forbidden: cs16-web only answers LAN addresses", http.StatusForbidden)
+			http.Error(w, "forbidden: cs16-server only answers LAN addresses", http.StatusForbidden)
 			return
 		}
 		h := r.Host
@@ -129,7 +139,7 @@ func guard(allowedHosts map[string]bool, next http.Handler) http.Handler {
 		}
 		h = strings.Trim(strings.ToLower(h), "[]")
 		if net.ParseIP(h) == nil && h != "localhost" && !allowedHosts[h] {
-			http.Error(w, "forbidden: unknown Host header (add it to CS16WEB_ALLOWED_HOSTS)", http.StatusForbidden)
+			http.Error(w, "forbidden: unknown Host header (add it to WEB_ALLOWED_HOSTS)", http.StatusForbidden)
 			return
 		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; frame-ancestors 'none'; form-action 'self'")

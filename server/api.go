@@ -28,7 +28,9 @@ func (a *API) Routes() http.Handler {
 
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("POST /api/logout", a.authed(a.logout))
-	mux.HandleFunc("GET /api/session", a.authed(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) }))
+	mux.HandleFunc("GET /api/session", a.authed(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]bool{"ok": true, "auth": !a.auth.disabled})
+	}))
 	mux.HandleFunc("GET /api/state", a.authed(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.c.View()) }))
 	mux.HandleFunc("GET /api/events", a.authed(a.events))
 

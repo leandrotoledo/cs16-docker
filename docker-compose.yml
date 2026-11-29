@@ -14,10 +14,10 @@ services:
       - "${PORT:-27015}:${PORT:-27015}/tcp"
       # Optional Steam/VAC port (only needed if running sv_lan 0 on the internet)
       # - "26900:26900/udp"
-      # Optional web front end (active only when WEB_PASSWORD is set). Published
-      # on loopback by default; set WEB_BIND to this machine's LAN IP to reach
-      # it from other PCs. Public addresses are refused (see web/README.md).
-      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8027}:8027/tcp"
+      # Integrated 2003 HLDS web UI (always on). Published on 127.0.0.1 by
+      # default (no login password required on localhost). Set WEB_BIND to this
+      # machine's LAN IP + WEB_PASSWORD (8+ chars) to reach it from other PCs.
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8027}:${WEB_PORT:-8027}/tcp"
     environment:
       SERVER_NAME: "${SERVER_NAME:-CS 1.6 LAN Server}"
       MAX_PLAYERS: "${MAX_PLAYERS:-10}"
@@ -36,9 +36,11 @@ services:
       AMXX_ADMIN_IP: "${AMXX_ADMIN_IP:-}"
       AMXX_ADMIN_FLAGS: "${AMXX_ADMIN_FLAGS:-abcdefghijklmnopqrstuv}"
       EXTRA_ARGS: "${EXTRA_ARGS:-}"
-      # Web front end: empty WEB_PASSWORD = disabled, HLDS starts as before.
-      WEB_PASSWORD: "${WEB_PASSWORD:-}"
+      # Web UI (Start Dedicated Server dialog is authoritative for start/stop).
+      # Localhost (127.0.0.1) works with no WEB_PASSWORD; non-loopback WEB_BIND requires WEB_PASSWORD (8+ chars).
       WEB_BIND: "${WEB_BIND:-127.0.0.1}"
+      WEB_PORT: "${WEB_PORT:-8027}"
+      WEB_PASSWORD: "${WEB_PASSWORD:-}"
       WEB_ALLOWED_HOSTS: "${WEB_ALLOWED_HOSTS:-}"
       WEB_ALLOW_WILDCARD: "${WEB_ALLOW_WILDCARD:-}"
     volumes:

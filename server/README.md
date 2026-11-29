@@ -1,40 +1,36 @@
-# cs16-web
+# cs16-server
 
-A small web front end for cs16-docker, built to look like Valve's 2003 HLDS dialog: olive Steam chrome, Windows 9x bevels, Tahoma. It does six things: start/stop the server, change map, show the live console, send commands, kick players, manage bans.
+The integrated supervisor, healthcheck, and 2003 Valve HLDS-style web UI for `cs16-docker`: olive Steam chrome, Windows 9x bevels, Tahoma. It does six things: start/stop the server, change map, show the live console, send commands, kick players, manage bans.
 
-It ships **inside the cs16-docker image**. It's a single static Go binary (standard library only, HTML/CSS/JS embedded) at `/usr/local/bin/cs16-web`, and it stays off unless you set `WEB_PASSWORD`. When on, it supervises HLDS as a child process in the same container. There is no Docker socket, no second container, no agent and no database. State is one JSON file in the `web_data` volume.
+It ships **inside the cs16-docker image** as a single static Go binary (standard library only, HTML/CSS/JS embedded) at `/usr/local/bin/cs16-server`. It performs one-time container setup on startup, serves the web UI, and supervises HLDS as a child process in the same container. There is no Docker socket, no second container, no runtime Python/Bash scripts, and no database. State is one JSON file in the `web_data` volume.
 
 > [!WARNING]
-> **LAN only. Never expose this page to the internet.** It can start and stop the game server and holds its RCON password. By default it's published on `127.0.0.1` only, and it refuses to start if `WEB_BIND` is a public address (see [Security model](#security-model)).
+> **LAN only. Never expose this page to the internet.** It can start and stop the game server and holds its RCON password. By default it's published on `127.0.0.1` only (no login prompt on localhost), refuses public `WEB_BIND` addresses, and requires `WEB_PASSWORD` (8+ chars) for any non-loopback `WEB_BIND` (see [Security model](#security-model)).
 
 ## Quick start
-
-In `.env`:
-
-```env
-WEB_PASSWORD=pick-a-long-password
-WEB_BIND=192.168.1.50        # this machine's LAN IP; default 127.0.0.1 = this machine only
-```
 
 ```bash
 docker compose up -d
 ```
 
-Open `http://192.168.1.50:8027/` and log in. With `WEB_PASSWORD` empty (the default), the container behaves exactly as before: `entrypoint.sh` starts HLDS directly and cs16-web never runs.
+Open `http://127.0.0.1:8027/` and click **Start Server**. To reach it from other PCs on your LAN, set your LAN IP and a password in `.env`:
+
+```env
+WEB_BIND=192.168.1.50
+WEB_PASSWORD=pick-a-long-password
+```
 
 ## How it runs in the container
 
 ```text
-tini ─ entrypoint.sh (one-time setup: config sync, FastDL, AMXX admins)
-        ├─ WEB_PASSWORD empty → exec start-hlds.sh → hlds_run           (unchanged behaviour)
-        └─ WEB_PASSWORD set   → exec cs16-web
-                                 └─ start-hlds.sh → hlds_run → hlds_linux   (own process group)
+tini ─ cs16-server (one-time setup: config sync, FastDL, AMXX admins; serves web UI)
+         └─ hlds_run → hlds_linux  (own process group, started/stopped from the dialog)
 ```
 
-- `scripts/start-hlds.sh` is the per-launch half of the old entrypoint: it writes `autoexec.cfg` (hostname, sv_lan, rcon_password, ...) and runs `hlds_run`. cs16-web calls it each time you press **Start Server**, with the dialog's values in `SERVER_NAME`, `START_MAP`, `MAX_PLAYERS`, `SV_LAN`, `RCON_PASSWORD` and `EXTRA_ARGS` (`-insecure` when Secure is unticked).
+- On each **Start Server** click, `cs16-server` writes `cstrike/autoexec.cfg` (hostname, `sv_lan`, `rcon_password`, `sv_password`, `sv_downloadurl`) and launches `hlds_run` directly.
 - HLDS output still goes to the container's stdout, so `docker logs` shows the real console.
-- **Stop** sends SIGTERM to HLDS's process group, then SIGKILL after 10 s. The container itself keeps running, and the healthcheck reports healthy while the server is intentionally off.
-- **`docker stop` / restart**: cs16-web shuts HLDS down cleanly first. On the next container start it brings HLDS back with the last dialog settings, unless the server was stopped from the page. In that case it waits for **Start Server**.
+- **Stop** sends SIGTERM to HLDS's process group, then SIGKILL after 10 s. The container itself keeps running, and `/usr/local/bin/cs16-server healthcheck` reports healthy while the server is intentionally off.
+- **`docker stop` / restart**: `cs16-server` shuts HLDS down cleanly first. On first boot the server waits on **Start Dedicated Server**; subsequent restarts restore whatever running/stopped state was last chosen in the dialog.
 - On first boot the dialog is pre-filled from the usual `.env` variables. After that, the last values used in the dialog win.
 - **RCON password**: whatever you type in the dialog. If you leave it blank, the `RCON_PASSWORD` from `.env` is used, or a random one if that's unset or still `changeme`. HLDS refuses RCON with an empty password, and this page needs RCON.
 - **UDP Port** is shown but read-only. The container's port mapping fixes it, so change `PORT` in `.env` and recreate the container.

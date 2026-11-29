@@ -8,6 +8,6 @@ LICENSE
 __pycache__
 *.pyc
 tests/
-web/dev/
-web/README.md
-web/*_test.go
+server/dev/
+server/README.md
+server/*_test.go

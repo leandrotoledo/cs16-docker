@@ -197,7 +197,7 @@ func TestCheckListen(t *testing.T) {
 
 func TestLaunchEnv(t *testing.T) {
 	base := []string{"PATH=/bin", "SERVER_NAME=old", "PORT=27015", "RCON_PASSWORD_FILE=/run/secrets/x",
-		"EXTRA_ARGS=-pingboost 2 -insecure", "FASTDL_URL=http://x/", "WEB_PASSWORD=webpw", "CS16WEB_PASSWORD=webpw"}
+		"EXTRA_ARGS=-pingboost 2 -insecure", "FASTDL_URL=http://x/", "WEB_PASSWORD=webpw", "WEB_PASSWORD_FILE=/run/secrets/web"}
 	env := strings.Join(launchEnv(base, Settings{Name: "New", Map: "de_nuke", Network: "lan", MaxPlayers: 8, Secure: true}, "pw"), "\n") + "\n"
 	for _, want := range []string{"SERVER_NAME=New\n", "START_MAP=de_nuke\n", "MAX_PLAYERS=8\n", "SV_LAN=1\n",
 		"RCON_PASSWORD=pw\n", "EXTRA_ARGS=-pingboost 2\n", "FASTDL_URL=http://x/\n", "PORT=27015\n", "PATH=/bin\n"} {
