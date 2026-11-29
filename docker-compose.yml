@@ -41,6 +41,12 @@ services:
       AMXX_ADMIN_IP: "${AMXX_ADMIN_IP:-}"
       AMXX_ADMIN_FLAGS: "${AMXX_ADMIN_FLAGS:-abcdefghijklmnopqrstuv}"
       EXTRA_ARGS: "${EXTRA_ARGS:-}"
+      # CPU Players / Bots (YaPB — pre-fills first boot; Start Server & Bots tab persist in web_data)
+      BOTS_ENABLED: "${BOTS_ENABLED:-0}"
+      BOT_QUOTA_MODE: "${BOT_QUOTA_MODE:-fill}"
+      BOT_QUOTA: "${BOT_QUOTA:-8}"
+      BOT_DIFFICULTY: "${BOT_DIFFICULTY:-2}"
+      BOT_JOIN_AFTER_PLAYER: "${BOT_JOIN_AFTER_PLAYER:-1}"
       # Web UI (Start Dedicated Server dialog is authoritative for start/stop).
       # Localhost (127.0.0.1) works with no WEB_PASSWORD; non-loopback WEB_BIND requires WEB_PASSWORD (8+ chars).
       WEB_BIND: "${WEB_BIND:-127.0.0.1}"
@@ -51,7 +57,7 @@ services:
     volumes:
       # Edit server.cfg, mapcycle.txt, per-map configs, or add custom maps here without rebuilding.
       - ./config:/config:ro
-      # Persistent server state: last Start Server settings and the ban list.
+      # Persistent server state: last Start Server / Bots settings, ban list, and cached YaPB map graphs.
       - web_data:/data
 
 volumes:

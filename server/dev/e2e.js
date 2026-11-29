@@ -29,6 +29,10 @@ async function waitFor(fn, what, ms = 15000) {
 async function clickTab(page, name) { await page.click(`#tabs a[href="#${name}"]`); }
 async function okBox(page) { await page.click('.overlay button.default'); }
 
+async function setCheck(page, id, want) {
+  if ((await page.isChecked('#' + id)) !== want) await page.click(`label[for="${id}"]`);
+}
+
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 900, height: 640 }, deviceScaleFactor: 2 });
@@ -55,10 +59,21 @@ async function okBox(page) { await page.click('.overlay button.default'); }
   await sleep(11000);
   log('stopped from the page; container health:', execSync("docker inspect -f '{{.State.Health.Status}}' cs16-server").toString().trim());
 
-  // Launch dialog
+  // Launch dialog (verify Enable Bots expands cleanly with zero overflow, then start unchecked first)
   await page.fill('#f-name', 'LAN Party 2004');
   await page.selectOption('#f-max', '16');
   await page.fill('#f-rcon', 's3cretRcon');
+  if (await page.isVisible('#f-bot-mode')) throw new Error('#f-bot-mode should be hidden when #f-bots is unchecked');
+  await setCheck(page, 'f-bots', true);
+  if (!(await page.isVisible('#f-bot-mode'))) throw new Error('#f-bot-mode should be visible when #f-bots is checked');
+  await page.selectOption('#f-bot-mode', 'normal');
+  if ((await page.textContent('#f-bot-quota-label')).trim() !== 'Bot count') throw new Error('expected Bot count label');
+  await page.selectOption('#f-bot-mode', 'fill');
+  if ((await page.textContent('#f-bot-quota-label')).trim() !== 'Target players') throw new Error('expected Target players label');
+  const startOverflow = await page.$eval('#start', (el) => el.scrollWidth > el.clientWidth);
+  if (startOverflow) throw new Error('#start dialog has horizontal overflow');
+  await page.screenshot({ path: SHOTS + '01c-start-dialog-bots.png', clip: await page.locator('#start').boundingBox() });
+  await setCheck(page, 'f-bots', false);
   await page.focus('#f-name');
   await page.screenshot({ path: SHOTS + '01-start-dialog.png' });
   await page.screenshot({ path: SHOTS + '01b-start-dialog-crop.png', clip: await page.locator('#start').boundingBox() });
@@ -148,21 +163,59 @@ async function okBox(page) { await page.click('.overlay button.default'); }
   log('log feed confirms:', (await page.$$eval('#console div', (d) => d.map((x) => x.textContent))).filter((l) => l.includes('Started map')).pop());
   await page.screenshot({ path: SHOTS + '02b-main-after-map.png' });
 
-  // Stop, restart (container is recreated), ban must stick
+  // Live Bots tab: enable 3 fixed bots immediately (wait-for-player off), verify Main/Players & BOT Ban guard, then disable
+  const runningOverflow = await page.$eval('#running', (el) => el.scrollWidth > el.clientWidth);
+  if (runningOverflow) throw new Error('#running window has horizontal overflow');
+  await clickTab(page, 'bots');
+  await setCheck(page, 'b-enabled', true);
+  await page.selectOption('#b-mode', 'normal');
+  await page.selectOption('#b-quota', '3');
+  await page.selectOption('#b-diff', '3');
+  await setCheck(page, 'b-wait', false);
+  await page.click('button[data-action=apply-bots]');
+  await waitFor(async () => (await page.textContent('#bots-status')).includes('applied'), 'bots applied status');
+  await page.screenshot({ path: SHOTS + '10b-bots-tab.png' });
+  await clickTab(page, 'players');
+  await waitFor(async () => (await page.$$('#players tbody tr')).length === 3, '3 bots spawned live');
+  log('players count with bots:', await page.textContent('#players-count'));
+  if (!(await page.textContent('#players-count')).includes('3 bots')) throw new Error('expected (3 bots) in #players-count');
+  await page.click('#players tbody tr');
+  if (!(await page.isDisabled('button[data-action=ban]'))) throw new Error('Ban button must be disabled when a BOT row is selected');
+  if (await page.isDisabled('button[data-action=kick]')) throw new Error('Kick button should stay enabled on BOT row');
+  await page.screenshot({ path: SHOTS + '10c-players-bots.png' });
+  await clickTab(page, 'main');
+  if (!(await page.inputValue('#m-players')).includes('3 bots')) throw new Error('expected (3 bots) in #m-players');
+  await clickTab(page, 'bots');
+  await setCheck(page, 'b-enabled', false);
+  await page.click('button[data-action=apply-bots]');
+  await waitFor(async () => (await page.textContent('#bots-status')).includes('disabled'), 'bots disabled status');
+  await clickTab(page, 'players');
+  await waitFor(async () => (await page.$$('#players tbody tr')).length === 0, 'bots removed live');
+  await clickTab(page, 'main');
+
+  // Stop, restart from Start dialog WITH bots enabled (fill=6, wait-for-player=true), ban + bots must stick
   await page.click('button[data-action=stop]');
   await okBox(page);
   await page.waitForSelector('#start:not([hidden])', { timeout: 30000 });
   log('stopped from the page; container state:', execSync("docker inspect -f '{{.State.Status}}' cs16-server").toString().trim());
   await page.screenshot({ path: SHOTS + '11-stopped.png' });
   await page.fill('#f-rcon', 'anotherPw');
+  await setCheck(page, 'f-bots', true);
+  await page.selectOption('#f-bot-mode', 'fill');
+  await page.selectOption('#f-bot-quota', '6');
+  await page.selectOption('#f-bot-diff', '2');
+  await setCheck(page, 'f-bot-wait', true);
   await page.click('#start-btn');
   await page.waitForSelector('#running:not([hidden])', { timeout: 20000 });
   await waitFor(async () => (await page.textContent('#main-status')).includes('running'), 'ready again', 30000);
   log('listip.cfg pre-seeded into the new container:', execSync('docker exec cs16-server cat /opt/steam/hlds/cstrike/listip.cfg').toString().trim());
+  log('bots.cfg written on start:', execSync('docker exec cs16-server cat /opt/steam/hlds/cstrike/bots.cfg').toString().trim().replace(/\n/g, ' | '));
+  // Empty server with wait-for-player=1 -> 0 bots before a human joins
+  if ((await page.$$('#players tbody tr')).length !== 0) throw new Error('expected 0 bots while waiting for human player');
   const p4 = join('Leandro');
   log('rejoin after server restart: exit', await p4.done, '->', p4.out.trim());
 
-  // Restart the whole container: settings, running state and ban survive.
+  // Restart the whole container: settings (including bots), running state, cached yapb graph symlink, and ban survive.
   const t0 = Date.now();
   execSync('docker restart -t 15 cs16-server');
   log('docker restart took', ((Date.now() - t0) / 1000).toFixed(1) + 's');
@@ -173,10 +226,14 @@ async function okBox(page) { await page.click('.overlay button.default'); }
   await page.waitForSelector('#running:not([hidden])', { timeout: 20000 });
   await waitFor(async () => (await page.textContent('#main-status')).includes('running'), 'ready after container restart', 30000);
   log('after container restart: name =', await page.inputValue('#m-name'), '| bans =', (await page.$$('#bans tbody tr')).length);
+  await clickTab(page, 'bots');
+  if (!(await page.isChecked('#b-enabled')) || (await page.inputValue('#b-quota')) !== '6') {
+    throw new Error('bot settings did not persist across container restart');
+  }
   const p4b = join('Leandro');
   log('rejoin after container restart: exit', await p4b.done, '->', p4b.out.trim());
 
-  // Remove ban -> can join again
+  // Remove ban -> human joins -> fill=6 automatically adds 5 bots!
   await clickTab(page, 'bans');
   await page.click('#bans tbody tr');
   await page.click('button[data-action=remove-ban]');
@@ -185,6 +242,9 @@ async function okBox(page) { await page.click('.overlay button.default'); }
   const p5 = join('Leandro');
   await waitFor(() => p5.out.includes('JOIN-RESULT'), 'join after unban');
   log('join after unban:', p5.out.trim());
+  await clickTab(page, 'players');
+  await waitFor(async () => (await page.$$('#players tbody tr')).length === 6, '1 human + 5 fill bots');
+  log('fill mode active after human join:', await page.textContent('#players-count'));
   execSync('docker stop -t 1 ' + p5.cname);
   await browser.close();
   log('DONE');

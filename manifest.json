@@ -65,6 +65,21 @@
       }
     },
     {
+      "id": "yapb",
+      "name": "YaPB (Yet Another Pod-Bot)",
+      "category": "mod",
+      "version": "4.4.957",
+      "url": "https://github.com/yapb/yapb/releases/download/4.4.957/yapb-4.4.957-linux.tar.xz",
+      "sha256": "8c095ac89b9b2ccc70a66a71d608e1a570b5268c57c6083ced8c06161533a4b1",
+      "license": "Unlicense",
+      "source": "https://github.com/yapb/yapb",
+      "notes": "Public-domain Metamod-R CS 1.6 bot plugin with 47 stock graphs, automatic HTTP custom-map graph downloads (yapb.jeefo.net), and built-in flood-fill map analyzer.",
+      "install": {
+        "mode": "extract",
+        "dest": "cstrike"
+      }
+    },
+    {
       "id": "quake-sounds-plugin",
       "name": "Advanced Quake Sounds (Plugin Source)",
       "category": "plugin",

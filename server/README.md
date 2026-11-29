@@ -27,7 +27,7 @@ tini ─ cs16-server (one-time setup: config sync, AMXX admins; serves web UI :8
          └─ hlds_run → hlds_linux  (own process group, started/stopped from the dialog)
 ```
 
-- On each **Start Server** click, `cs16-server` writes `cstrike/autoexec.cfg` (hostname, `sv_lan`, `rcon_password`, `sv_password`, `sv_downloadurl`) and launches `hlds_run` directly.
+- On each **Start Server** click, `cs16-server` writes `cstrike/autoexec.cfg` (hostname, `sv_lan`, `rcon_password`, `sv_password`, `sv_downloadurl`) and `cstrike/bots.cfg` (YaPB CPU player settings, executed by `server.cfg`) and launches `hlds_run` directly.
 - HLDS output still goes to the container's stdout, so `docker logs` shows the real console.
 - **Stop** sends SIGTERM to HLDS's process group, then SIGKILL after 10 s. The container itself keeps running, and `/usr/local/bin/cs16-server healthcheck` reports healthy while the server is intentionally off.
 - **`docker stop` / restart**: `cs16-server` shuts HLDS down cleanly first. On first boot the server waits on **Start Dedicated Server**; subsequent restarts restore whatever running/stopped state was last chosen in the dialog.
@@ -37,16 +37,17 @@ tini ─ cs16-server (one-time setup: config sync, AMXX admins; serves web UI :8
 
 ## The two screens
 
-**Start Dedicated Server**: Server Name, Map, Network, Max. players, UDP Port, RCON Password, Secure (Valve Anti-Cheat), Start Server. These are the original fields in the original order, minus Game, which is fixed to Counter-Strike. The map list is read from `cstrike/maps/*.bsp`, including maps you add under `./config`.
+**Start Dedicated Server**: Server Name, Map, Network, Max. players, UDP Port, RCON Password, Secure (Valve Anti-Cheat), Enable Bots (CPU players — expanding Bot Mode, Target players / Bot count, Difficulty, and Wait for human player), Start Server. These are the original fields in the original order, minus Game, which is fixed to Counter-Strike. The map list is read from `cstrike/maps/*.bsp`, including maps you add under `./config`.
 
-**The running window** has tabs **Main · Configure · Statistics · Players · Bans · Console**:
+**The running window** has tabs **Main · Configure · Bots · Statistics · Players · Bans · Console**:
 
 | Tab | What it does | Source |
 | :-- | :-- | :-- |
-| Main | Name, map (with **Change Map**), network, players, address, uptime, **Stop Server** | `status`, `changelevel` |
+| Main | Name, map (with **Change Map**), network, players (with bot count), address, uptime, **Stop Server** | `status`, `changelevel` |
 | Configure | A short list of common cvars; select one, edit, **Apply** | `<cvar>`, `<cvar> "value"` |
+| Bots | **Enable Bots (CPU players)**, fill/fixed mode, count, difficulty (`Beginner`–`Expert`), wait-for-player; **Apply** | `/data/state.json`, `bots.cfg` + live `yb_*` RCON |
 | Statistics | CPU, in/out KB/s, FPS and player graph | `stats` every 5 s, only while the page is open |
-| Players | Name, Auth ID, ping, loss, frags, time, address; **Kick**, **Ban** | log feed (instant) + `status` every 10 s (ping/frags) |
+| Players | Name, Auth ID, ping, loss, frags, time, address; **Kick**, **Ban** (disabled on `BOT` rows) | log feed (instant) + `status` every 10 s (ping/frags) |
 | Bans | SteamID and IP bans; **Add...**, **Remove** | the JSON file, applied with `banid`/`addip` |
 | Console | Live server log, plus a command line with **Send** | `logaddress_add` feed + RCON |
 

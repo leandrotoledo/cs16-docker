@@ -101,6 +101,13 @@ func (a *API) Routes() http.Handler {
 		}
 		reply(w, nil, a.c.SetCvar(in.Name, in.Value))
 	}))
+	mux.HandleFunc("POST /api/bots", a.authed(func(w http.ResponseWriter, r *http.Request) {
+		var in BotSettings
+		if !readJSON(w, r, &in) {
+			return
+		}
+		reply(w, nil, a.c.UpdateBots(in))
+	}))
 	return mux
 }
 

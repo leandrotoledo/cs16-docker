@@ -12,7 +12,7 @@ RUN rm -f ./*_test.go && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /c
 FROM ubuntu:24.04
 
 LABEL org.opencontainers.image.title="cs16-docker"
-LABEL org.opencontainers.image.description="Counter-Strike 1.6 dedicated server (ReHLDS + Metamod-R + AMX Mod X + Quake Sounds + classic community maps)"
+LABEL org.opencontainers.image.description="Counter-Strike 1.6 dedicated server (ReHLDS + Metamod-R + AMX Mod X + YaPB + Quake Sounds + classic community maps)"
 LABEL org.opencontainers.image.source="https://github.com/leandrotoledo/cs16-docker"
 LABEL org.opencontainers.image.licenses="MIT"
 
@@ -67,7 +67,7 @@ RUN rm -f /opt/steam/hlds/libstdc++.so.6 /opt/steam/hlds/libgcc_s.so.1 && \
     echo 10 > /opt/steam/hlds/steam_appid.txt
 
 # 2. Download, SHA-256 verify, and install all third-party assets declared in manifest.json:
-#    ReHLDS, Metamod-R, AMX Mod X (base + cstrike), Advanced Quake Sounds, Quake WAVs, and custom maps.
+#    ReHLDS, Metamod-R, AMX Mod X (base + cstrike), YaPB, Advanced Quake Sounds, Quake WAVs, and custom maps.
 #    Also checks BSP v30 headers, generates missing .res files, and stages FastDL (.bz2).
 #    Fails loudly on any dead URL, checksum mismatch, Source VBSP map, or missing dependency.
 COPY --chown=steam:steam manifest.json /opt/steam/manifest.json
@@ -81,7 +81,7 @@ RUN --mount=type=secret,id=extra_ca_bundle,target=/tmp/extra-ca.crt,mode=0444,re
     rm -f /opt/steam/fetch_assets.py
 
 # 3. Compile Advanced Quake Sounds (AQS.sma) and cs16_mapmodes.sma from Pawn source with amxxpc,
-#    tune AQS.ini so everyone on the LAN hears headshot announcements, and wire Metamod-R -> AMXX.
+#    tune AQS.ini and YaPB defaults (bots off + telemetry off until enabled), and wire Metamod-R -> AMXX + YaPB.
 COPY --chown=steam:steam plugins/cs16_mapmodes.sma /opt/steam/hlds/cstrike/addons/amxmodx/scripting/cs16_mapmodes.sma
 RUN cd /opt/steam/hlds/cstrike/addons/amxmodx/scripting && \
     chmod +x ./amxxpc && \
@@ -89,21 +89,33 @@ RUN cd /opt/steam/hlds/cstrike/addons/amxmodx/scripting && \
     ./amxxpc cs16_mapmodes.sma -o../plugins/cs16_mapmodes.amxx && \
     test -s /opt/steam/hlds/cstrike/addons/amxmodx/plugins/AQS.amxx && \
     test -s /opt/steam/hlds/cstrike/addons/amxmodx/plugins/cs16_mapmodes.amxx && \
+    test -s /opt/steam/hlds/cstrike/addons/yapb/bin/yapb.so && \
     sed -i 's/^HEADSHOT ONLY KILLER[[:space:]]*=.*/HEADSHOT ONLY KILLER =  0/' \
       /opt/steam/hlds/cstrike/addons/amxmodx/configs/AQS.ini && \
     grep -q '^HEADSHOT ONLY KILLER =  0$' /opt/steam/hlds/cstrike/addons/amxmodx/configs/AQS.ini && \
+    sed -i \
+      -e 's/^yb_quota .*/yb_quota "0"/' \
+      -e 's/^yb_graph_auto_collect_db .*/yb_graph_auto_collect_db "0"/' \
+      -e 's/^yb_ignore_cvars_on_changelevel .*/yb_ignore_cvars_on_changelevel "yb_quota,yb_quota_mode,yb_difficulty,yb_join_after_player,yb_autovacate"/' \
+      /opt/steam/hlds/cstrike/addons/yapb/conf/yapb.cfg && \
+    grep -q '^yb_quota "0"$' /opt/steam/hlds/cstrike/addons/yapb/conf/yapb.cfg && \
+    grep -q '^yb_graph_auto_collect_db "0"$' /opt/steam/hlds/cstrike/addons/yapb/conf/yapb.cfg && \
+    grep -q '^yb_ignore_cvars_on_changelevel "yb_quota,yb_quota_mode,yb_difficulty,yb_join_after_player,yb_autovacate"$' \
+      /opt/steam/hlds/cstrike/addons/yapb/conf/yapb.cfg && \
+    grep -q '^yb_graph_analyze_auto_start "1"$' /opt/steam/hlds/cstrike/addons/yapb/conf/yapb.cfg && \
+    grep -q '^yb_graph_analyze_auto_save "1"$' /opt/steam/hlds/cstrike/addons/yapb/conf/yapb.cfg && \
     sed -i 's|^gamedll_linux "dlls/cs\.so"|gamedll_linux "addons/metamod/metamod_i386.so"|' \
       /opt/steam/hlds/cstrike/liblist.gam && \
     grep -q 'addons/metamod/metamod_i386.so' /opt/steam/hlds/cstrike/liblist.gam && \
     sed -i 's/^clientmeta no$/clientmeta yes/' \
       /opt/steam/hlds/cstrike/addons/metamod/config.ini && \
-    printf 'linux addons/amxmodx/dlls/amxmodx_mm_i386.so\n' \
+    printf 'linux addons/amxmodx/dlls/amxmodx_mm_i386.so\nlinux addons/yapb/bin/yapb.so\n' \
       > /opt/steam/hlds/cstrike/addons/metamod/plugins.ini && \
     chmod +x /opt/steam/hlds/hlds_run /opt/steam/hlds/hlds_linux
 
 # 4. Bake default CS 1.6 LAN configs (including per-map configs) into the image.
 COPY --chown=steam:steam config/ /opt/steam/hlds/cstrike/
-RUN rm -f /opt/steam/hlds/cstrike/README.md
+RUN rm -f /opt/steam/hlds/cstrike/README.md && : > /opt/steam/hlds/cstrike/bots.cfg
 
 # 5. Install the integrated supervisor, healthcheck, and 2003 HLDS web UI binary.
 WORKDIR /opt/steam/hlds
