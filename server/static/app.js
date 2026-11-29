@@ -128,6 +128,7 @@ async function logout() {
 // ---- live connection ------------------------------------------------------------
 
 function connect() {
+  api("GET", "/api/state").then(render).catch(() => {});
   if (events) events.close();
   events = new EventSource("/api/events");
   events.addEventListener("backlog", (e) => {
