@@ -1,0 +1,65 @@
+# Checks -> PR review + goal verification -> Ready for Review, or auto-fix (max 2), or hand back.
+# A fix pushed with the Claude App token (or GH_TOKEN) re-triggers this workflow.
+name: pr-lifecycle
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+  workflow_dispatch:
+    inputs: { pr_number: { description: Pull request number, required: true } }
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  id-token: write # Claude GitHub App authentication (OIDC)
+
+concurrency: { group: "pr-${{ github.event.pull_request.number || inputs.pr_number }}", cancel-in-progress: false }
+
+jobs:
+  cycle:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PR: ${{ github.event.pull_request.number || inputs.pr_number }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "refs/pull/${{ env.PR }}/head", fetch-depth: 0 }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: server/go.mod, cache-dependency-path: server/go.mod }
+      - { id: prek, uses: j178/prek-action@v3.1.2, continue-on-error: true, with: { extra-args: --all-files } }
+      - id: tests
+        continue-on-error: true
+        run: cd server && go test ./... # TEST COMMAND
+      - id: fixes # auto-fix attempts so far = commits whose subject starts with "agent-fix:"
+        run: |
+          git fetch origin "${{ github.event.repository.default_branch }}"
+          echo "used=$(git rev-list --count --grep='^agent-fix:' HEAD ^origin/${{ github.event.repository.default_branch }})" >> "$GITHUB_OUTPUT"
+      - id: review
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GH_TOKEN }}
+          allowed_bots: claude[bot] # agent PRs are authored by the Claude App
+          prompt: |
+            PR #${{ env.PR }}. Act as .agents/reviewer/AGENTS.md, then as .agents/verifier/AGENTS.md.
+            Deterministic checks: prek=${{ steps.prek.outcome }}, tests=${{ steps.tests.outcome }}.
+          claude_args: >- # read-only on top of .claude/settings.json
+            --max-turns 30 --disallowedTools "Edit,Write,Bash(git push*),Bash(git commit*),Bash(gh pr ready*),Bash(gh pr edit*),Bash(gh pr comment*),Bash(gh issue edit*),Bash(gh issue comment*)"
+            --json-schema '{"type":"object","required":["review","verify","report"],"properties":{"review":{"enum":["PASS","FAIL"]},"verify":{"enum":["PASS","FAIL"]},"report":{"type":"string"}}}'
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GH_TOKEN }}
+          allowed_bots: claude[bot]
+          restrict_untrusted_prs: "false" # lets Claude run prek/tests on bot-authored PRs; forks never reach this job
+          prompt: |
+            PR #${{ env.PR }}. All gates passed: ${{ steps.prek.outcome == 'success' && steps.tests.outcome == 'success' && fromJSON(steps.review.outputs.structured_output || '{}').review == 'PASS' && fromJSON(steps.review.outputs.structured_output || '{}').verify == 'PASS' }}.
+            Auto-fix attempts used: ${{ steps.fixes.outputs.used }} of 2. The linked issue is the PR body's "Closes #N".
+            - Passed: comment the report below on the PR, run `gh pr ready`, assign the issue author and request their review.
+            - Failed, under 2 attempts: follow .agents/builder/AGENTS.md in fix mode.
+            - Failed, 2 attempts used: comment a concise blocker summary, assign the issue author, leave the PR as Draft.
+            Checks: prek=${{ steps.prek.outcome }}, tests=${{ steps.tests.outcome }}. Report:
+            ${{ fromJSON(steps.review.outputs.structured_output || '{}').report }}
+          claude_args: --max-turns 40${{ steps.fixes.outputs.used >= 2 && ' --disallowedTools "Bash(git push*),Edit,Write"' || '' }}

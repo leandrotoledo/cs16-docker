@@ -1,0 +1,55 @@
+# Issue opened/edited/commented -> triage -> implement -> Draft PR (all by Claude).
+# Uses the Claude GitHub App token (or the optional GH_TOKEN secret), so the Draft
+# PR it opens triggers ci.yml and pr-lifecycle.yml with no extra plumbing.
+name: issue-lifecycle
+
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: read
+  id-token: write # Claude GitHub App authentication (OIDC)
+
+concurrency:
+  group: issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  agent:
+    # Trusted issue: runs on open/edit and on trusted comments. Community issue: runs
+    # only when a trusted maintainer's comment mentions @claude (contains() ignores case).
+    if: >-
+      github.event.issue.state == 'open' && !github.event.issue.pull_request
+      && ((github.event_name == 'issues'
+          && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association))
+        || (github.event_name == 'issue_comment' && github.event.comment.user.type != 'Bot'
+          && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+          && (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)
+            || contains(github.event.comment.body, '@claude'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with: { go-version-file: server/go.mod, cache-dependency-path: server/go.mod }
+      - uses: j178/prek-action@v3.1.2
+        with:
+          install-only: true
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GH_TOKEN }} # optional PAT; empty = Claude GitHub App
+          prompt: |
+            Issue #${{ github.event.issue.number }} in ${{ github.repository }} (author association: ${{ github.event.issue.author_association }}).
+            Read AGENTS.md, then work in order:
+            1. If an open pull request already addresses this issue (branch agent/issue-${{ github.event.issue.number }},
+               or a body with "Closes #${{ github.event.issue.number }}"; check with `gh pr list`), stop.
+            2. Follow .agents/analyst/AGENTS.md. If the verdict is CLARIFY, stop after it.
+            3. Follow .agents/builder/AGENTS.md in implement mode and open the Draft PR.
+          claude_args: --max-turns 60 # tool permissions: .claude/settings.json
