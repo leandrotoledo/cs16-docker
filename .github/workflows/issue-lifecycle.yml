@@ -43,7 +43,8 @@ jobs:
           install-only: true
       - uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }} # set this or the next one
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }} # from `claude setup-token`
           github_token: ${{ secrets.GH_TOKEN }} # optional PAT; empty = Claude GitHub App
           prompt: |
             Issue #${{ github.event.issue.number }} in ${{ github.repository }} (author association: ${{ github.event.issue.author_association }}).

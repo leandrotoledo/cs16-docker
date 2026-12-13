@@ -1,5 +1,4 @@
-# Checks -> PR review + goal verification -> Ready for Review, or auto-fix (max 2), or hand back.
-# A fix pushed with the Claude App token (or GH_TOKEN) re-triggers this workflow.
+# Checks -> review + verify -> Ready for Review, auto-fix (max 2) or hand back. Fixes pushed with the App/GH_TOKEN re-trigger it.
 name: pr-lifecycle
 
 on:
@@ -39,7 +38,8 @@ jobs:
       - id: review
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }} # set this or the next one
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }} # from `claude setup-token`
           github_token: ${{ secrets.GH_TOKEN }}
           allowed_bots: claude[bot] # agent PRs are authored by the Claude App
           prompt: |
@@ -50,7 +50,8 @@ jobs:
             --json-schema '{"type":"object","required":["review","verify","report"],"properties":{"review":{"enum":["PASS","FAIL"]},"verify":{"enum":["PASS","FAIL"]},"report":{"type":"string"}}}'
       - uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }} # set this or the next one
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }} # from `claude setup-token`
           github_token: ${{ secrets.GH_TOKEN }}
           allowed_bots: claude[bot]
           restrict_untrusted_prs: "false" # lets Claude run prek/tests on bot-authored PRs; forks never reach this job
