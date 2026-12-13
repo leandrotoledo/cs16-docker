@@ -1,0 +1,45 @@
+# Deterministic, language-agnostic checks. Run locally with `prek install`
+# (then on every commit) or `prek run --all-files`; CI runs the same command.
+# Vendored third-party files are kept byte-for-byte as upstream ships them.
+exclude: ^server/static/vendor/
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  # Markdown lint for the agent instructions only.
+  - repo: https://github.com/igorshubovych/markdownlint-cli
+    rev: v0.50.1
+    hooks:
+      - id: markdownlint
+        files: ^(AGENTS\.md|\.agents/.*\.md)$
+        args: [--disable, MD013, --]
+
+  # Go (server/ and its fakehlds test double). Needs Go on PATH (see go.mod).
+  - repo: local
+    hooks:
+      - id: gofmt
+        name: gofmt
+        entry: gofmt -w
+        language: system
+        types: [go]
+      - id: go-vet-server
+        name: go vet (server)
+        entry: bash -c 'cd server && go vet ./...'
+        language: system
+        files: ^server/.*\.go$|^server/go\.mod$
+        exclude: ^server/dev/fakehlds/
+        pass_filenames: false
+      - id: go-vet-fakehlds
+        name: go vet (fakehlds)
+        entry: bash -c 'cd server/dev/fakehlds && go vet ./...'
+        language: system
+        files: ^server/dev/fakehlds/
+        pass_filenames: false

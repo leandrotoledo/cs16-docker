@@ -307,3 +307,13 @@ amxx plugins        # AQS.amxx & core admin plugins — running
 yb status           # YaPB version, active graph status, and bot quota
 amx_reloadadmins    # Reloads and prints configured admin count
 ```
+
+---
+
+## Development with Agents
+
+Changes are driven by an issue-to-PR agent pipeline: open an issue with the **Task** template and Claude triages it (`.agents/analyst`), implements it on `agent/issue-<n>` as a **Draft PR** (`.agents/builder`), then reviews and verifies it (`.agents/reviewer`, `.agents/verifier`), auto-fixing up to twice before marking it **Ready for Review**. The only human step is the merge. Rules for agents live in [`AGENTS.md`](AGENTS.md); tool permissions (including the test runner) live in [`.claude/settings.json`](.claude/settings.json).
+
+One-time setup: install the [Claude GitHub App](https://github.com/apps/claude), add the `ANTHROPIC_API_KEY` Actions secret (optionally a `GH_TOKEN` PAT), and protect `main` by requiring a pull request and the `ci` check. Locally, run `prek install` so the same checks (`gofmt`, `go vet`, file hygiene) run on every commit; tests are `cd server && go test ./...`.
+
+Issues from outside contributors never start the pipeline on their own: a maintainer hands one over by commenting with `@claude`.
