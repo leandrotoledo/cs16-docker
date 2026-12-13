@@ -33,9 +33,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      # No persisted checkout token: checkout v7's includeIf credential survives the
+      # action's cleanup and would make Claude's pushes use the read-only GITHUB_TOKEN.
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
+        with: { fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-go@v7
         with: { go-version-file: server/go.mod, cache-dependency-path: server/go.mod }
       - uses: j178/prek-action@v3.1.2
